@@ -7,7 +7,9 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 const createdAt = () =>
   timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -152,4 +154,113 @@ export const activityLog = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index("activity_log_created_at_idx").on(table.createdAt)],
+);
+
+// ---------------------------------------------------------------------------
+// Content: pages, blog posts, events and the rest. One table for all kinds,
+// because they share drafts, publishing, version history and rollback.
+// ---------------------------------------------------------------------------
+
+export const contentItems = pgTable(
+  "content_items",
+  {
+    id: text("id").primaryKey(),
+    /** "page", "post", "event"... See src/lib/content/types.ts. */
+    type: text("type").notNull(),
+    /** Its address. For a page the whole path; the home page is "". */
+    slug: text("slug").notNull(),
+    /** Copy of the draft title, for lists. */
+    title: text("title").notNull(),
+    /** The working copy that editors change. */
+    draft: jsonb("draft").notNull(),
+    /** What visitors see. Null while the item has never been published. */
+    published: jsonb("published"),
+    publishedVersionId: text("published_version_id"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    /** When set, the draft is published automatically at this time. */
+    publishAt: timestamp("publish_at", { withTimezone: true }),
+    /** True when the draft differs from what is live. */
+    hasUnpublishedChanges: boolean("has_unpublished_changes").notNull().default(true),
+    createdByUserId: text("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    updatedByUserId: text("updated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    /** Set when the item is in the trash. */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (table) => [
+    // One live item per address. Items in the trash do not hold an address.
+    uniqueIndex("content_items_type_slug_idx")
+      .on(table.type, table.slug)
+      .where(sql`${table.deletedAt} is null`),
+    index("content_items_type_idx").on(table.type),
+  ],
+);
+
+/** Every publish and every rollback saves a version here. */
+export const contentVersions = pgTable(
+  "content_versions",
+  {
+    id: text("id").primaryKey(),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => contentItems.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    data: jsonb("data").notNull(),
+    /** "publish" or "rollback". */
+    kind: text("kind").notNull().default("publish"),
+    note: text("note"),
+    createdByUserId: text("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdByEmail: text("created_by_email"),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex("content_versions_item_number_idx").on(table.itemId, table.number)],
+);
+
+/** Blog categories. */
+export const categories = pgTable("categories", {
+  slug: text("slug").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  createdAt: createdAt(),
+});
+
+/** When an address changes, the old one sends visitors to the new one. */
+export const redirects = pgTable("redirects", {
+  fromPath: text("from_path").primaryKey(),
+  toPath: text("to_path").notNull(),
+  createdAt: createdAt(),
+});
+
+/** Site-wide settings: name and contact details, menus, design. */
+export const siteSettings = pgTable("site_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedByUserId: text("updated_by_user_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: updatedAt(),
+});
+
+/** Earlier values of each setting, so a change can be rolled back. */
+export const siteSettingsVersions = pgTable(
+  "site_settings_versions",
+  {
+    id: text("id").primaryKey(),
+    key: text("key").notNull(),
+    number: integer("number").notNull(),
+    value: jsonb("value").notNull(),
+    createdByUserId: text("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdByEmail: text("created_by_email"),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex("site_settings_versions_key_number_idx").on(table.key, table.number)],
 );

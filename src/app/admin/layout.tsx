@@ -22,14 +22,36 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 async function AdminFrame({ children }: { children: ReactNode }) {
   const user = await requireUser();
 
+  const [draft, publish, design, people, activity] = await Promise.all([
+    userCan(user, "content.draft"),
+    userCan(user, "content.publish"),
+    userCan(user, "design.edit"),
+    userCan(user, "users.manage"),
+    userCan(user, "activity.view"),
+  ]);
   const items: NavItem[] = [{ href: "/admin", label: "Dashboard" }];
-  if (await userCan(user, "users.manage")) {
-    items.push({ href: "/admin/users", label: "People" });
+  if (draft) {
+    items.push(
+      { href: "/admin/content/page", label: "Pages" },
+      { href: "/admin/content/post", label: "Blog posts" },
+    );
+    if (publish) items.push({ href: "/admin/categories", label: "Blog categories" });
+    items.push(
+      { href: "/admin/content/event", label: "Events" },
+      { href: "/admin/content/program", label: "Programs" },
+      { href: "/admin/content/testimonial", label: "Testimonials" },
+      { href: "/admin/content/project", label: "Donation projects" },
+    );
   }
+  if (design) {
+    items.push(
+      { href: "/admin/settings/menus", label: "Menus" },
+      { href: "/admin/settings/site", label: "Site details" },
+    );
+  }
+  if (people) items.push({ href: "/admin/users", label: "People" });
   items.push({ href: "/admin/permissions", label: "Permission levels" });
-  if (await userCan(user, "activity.view")) {
-    items.push({ href: "/admin/activity", label: "Activity" });
-  }
+  if (activity) items.push({ href: "/admin/activity", label: "Activity" });
 
   return (
     <div className="flex flex-1 flex-col md:flex-row">

@@ -1,0 +1,590 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { revalidateTag } from "next/cache";
+import { type Actor, NotAllowedError, actorCan, requireCan } from "@/lib/actor";
+import { logActivity } from "@/lib/activity";
+import { type Database, type Transaction, getDb, schema } from "@/lib/db";
+import { publicPath, slugProblem, slugify, tidySlug } from "./paths";
+import {
+  CONTENT_DEFINITIONS,
+  type ContentData,
+  ContentError,
+  type ContentType,
+  checkContent,
+  isContentType,
+} from "./types";
+
+/**
+ * Everything that creates or changes content goes through this file, from
+ * the admin screen and from chat alike. Each function checks the actor's
+ * permission level before it does anything.
+ */
+
+const items = schema.contentItems;
+const versions = schema.contentVersions;
+
+export type ContentItem = typeof items.$inferSelect & {
+  type: ContentType;
+  draft: ContentData;
+  published: ContentData | null;
+};
+export type ContentVersion = typeof versions.$inferSelect & { data: ContentData };
+
+export type ItemStatus = "draft" | "published" | "changed" | "scheduled" | "trashed";
+
+export function statusOf(item: ContentItem): ItemStatus {
+  if (item.deletedAt) return "trashed";
+  if (item.publishAt) return "scheduled";
+  if (!item.published) return "draft";
+  return item.hasUnpublishedChanges ? "changed" : "published";
+}
+
+export const STATUS_LABELS: Record<ItemStatus, string> = {
+  draft: "Draft",
+  published: "Published",
+  changed: "Published, with unpublished changes",
+  scheduled: "Scheduled",
+  trashed: "In the trash",
+};
+
+/** Tells the site that what visitors see has changed. */
+export function refreshPublicSite(): void {
+  try {
+    revalidateTag("site", { expire: 0 });
+  } catch {
+    // Outside a request (for example a script) there is no cache to clear.
+  }
+}
+
+const newSectionId = () => randomUUID().slice(0, 8);
+
+function asItem(row: typeof items.$inferSelect): ContentItem {
+  if (!isContentType(row.type)) throw new Error(`Unknown content type in database: ${row.type}`);
+  return row as ContentItem;
+}
+
+async function loadItem(id: string, db: Database | Transaction = getDb()): Promise<ContentItem> {
+  const [row] = await db.select().from(items).where(eq(items.id, id)).limit(1);
+  if (!row) throw new ContentError("That item does not exist.");
+  return asItem(row);
+}
+
+async function mayEdit(actor: Actor, item: ContentItem): Promise<boolean> {
+  if (await actorCan(actor, "content.edit_any")) return true;
+  return item.createdByUserId === actor.id && (await actorCan(actor, "content.draft"));
+}
+
+async function requireEdit(actor: Actor, item: ContentItem): Promise<void> {
+  if (!(await mayEdit(actor, item))) {
+    throw new NotAllowedError("You can only edit drafts that you created.");
+  }
+}
+
+function label(item: Pick<ContentItem, "type" | "title">): string {
+  return `${CONTENT_DEFINITIONS[item.type].label.toLowerCase()} "${item.title}"`;
+}
+
+async function slugTaken(
+  db: Database | Transaction,
+  type: ContentType,
+  slug: string,
+  exceptId?: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: items.id })
+    .from(items)
+    .where(and(eq(items.type, type), eq(items.slug, slug), isNull(items.deletedAt)));
+  return rows.some((row) => row.id !== exceptId);
+}
+
+async function freeSlug(db: Database | Transaction, type: ContentType, wanted: string) {
+  let slug = wanted || "untitled";
+  for (let n = 2; await slugTaken(db, type, slug); n += 1) slug = `${wanted || "untitled"}-${n}`;
+  return slug;
+}
+
+// ---------------------------------------------------------------------------
+// Reading (for signed-in people; visitors use src/lib/content/public.ts)
+// ---------------------------------------------------------------------------
+
+export async function listItems(
+  type: ContentType,
+  options: { trashed?: boolean } = {},
+): Promise<ContentItem[]> {
+  const rows = await getDb()
+    .select()
+    .from(items)
+    .where(
+      and(eq(items.type, type), options.trashed ? isNotNull(items.deletedAt) : isNull(items.deletedAt)),
+    )
+    .orderBy(type === "page" ? asc(items.slug) : desc(items.updatedAt));
+  return rows.map(asItem);
+}
+
+export async function getItem(id: string): Promise<ContentItem | null> {
+  const [row] = await getDb().select().from(items).where(eq(items.id, id)).limit(1);
+  return row ? asItem(row) : null;
+}
+
+export async function findItem(type: ContentType, slug: string): Promise<ContentItem | null> {
+  const [row] = await getDb()
+    .select()
+    .from(items)
+    .where(and(eq(items.type, type), eq(items.slug, slug), isNull(items.deletedAt)))
+    .limit(1);
+  return row ? asItem(row) : null;
+}
+
+export async function listVersions(itemId: string): Promise<ContentVersion[]> {
+  const rows = await getDb()
+    .select()
+    .from(versions)
+    .where(eq(versions.itemId, itemId))
+    .orderBy(desc(versions.number));
+  return rows as ContentVersion[];
+}
+
+// ---------------------------------------------------------------------------
+// Drafts
+// ---------------------------------------------------------------------------
+
+export async function createItem(
+  actor: Actor,
+  input: { type: ContentType; slug?: string; data: unknown },
+): Promise<ContentItem> {
+  await requireCan(actor, "content.draft");
+  const data = checkContent(input.type, input.data, { newId: newSectionId });
+  if (data.title.trim() === "") throw new ContentError("Give it a title first.");
+
+  const wanted =
+    input.slug !== undefined ? tidySlug(input.type, input.slug) : slugify(data.title);
+  const problem = slugProblem(input.type, wanted);
+  if (problem) throw new ContentError(problem);
+
+  const item = await getDb().transaction(async (tx) => {
+    if (input.slug !== undefined && (await slugTaken(tx, input.type, wanted))) {
+      throw new ContentError(`The address "${wanted || "/"}" is already in use.`);
+    }
+    const slug = input.slug !== undefined ? wanted : await freeSlug(tx, input.type, wanted);
+    const [row] = await tx
+      .insert(items)
+      .values({
+        id: randomUUID(),
+        type: input.type,
+        slug,
+        title: data.title,
+        draft: data,
+        createdByUserId: actor.id,
+        updatedByUserId: actor.id,
+      })
+      .returning();
+    return asItem(row);
+  });
+
+  await logActivity({
+    actor,
+    channel: actor.channel,
+    action: "content.created",
+    summary: `Created the ${label(item)} as a draft.`,
+    details: { id: item.id, type: item.type, slug: item.slug },
+  });
+  return item;
+}
+
+export async function updateDraft(
+  actor: Actor,
+  id: string,
+  input: { data: unknown },
+): Promise<ContentItem> {
+  const current = await loadItem(id);
+  if (current.deletedAt) throw new ContentError("Take this item out of the trash first.");
+  await requireEdit(actor, current);
+  const data = checkContent(current.type, input.data, { newId: newSectionId });
+  if (data.title.trim() === "") throw new ContentError("The title cannot be empty.");
+
+  const [row] = await getDb()
+    .update(items)
+    .set({
+      draft: data,
+      title: data.title,
+      hasUnpublishedChanges: true,
+      updatedByUserId: actor.id,
+      updatedAt: new Date(),
+    })
+    .where(eq(items.id, id))
+    .returning();
+  const item = asItem(row);
+  await logActivity({
+    actor,
+    channel: actor.channel,
+    action: "content.draft_saved",
+    summary: `Saved a draft of the ${label(item)}.`,
+    details: { id },
+  });
+  return item;
+}
+
+/**
+ * Changes an item's address. If the item is live, the change shows at once
+ * and the old address starts redirecting to the new one, so this needs
+ * permission to publish.
+ */
+export async function changeSlug(actor: Actor, id: string, typed: string): Promise<ContentItem> {
+  const current = await loadItem(id);
+  await requireEdit(actor, current);
+  if (current.published) await requireCan(actor, "content.publish");
+  const slug = tidySlug(current.type, typed);
+  if (slug === current.slug) return current;
+  const problem = slugProblem(current.type, slug);
+  if (problem) throw new ContentError(problem);
+
+  const item = await getDb().transaction(async (tx) => {
+    if (await slugTaken(tx, current.type, slug, id)) {
+      throw new ContentError(`The address "${slug || "/"}" is already in use.`);
+    }
+    const from = publicPath(current.type, current.slug);
+    const to = publicPath(current.type, slug);
+    if (current.published && from && to) {
+      // Nothing should redirect away from the new address.
+      await tx.delete(schema.redirects).where(eq(schema.redirects.fromPath, to));
+      await tx
+        .insert(schema.redirects)
+        .values({ fromPath: from, toPath: to })
+        .onConflictDoUpdate({ target: schema.redirects.fromPath, set: { toPath: to } });
+      // Older redirects that pointed at the old address now point at the new one.
+      await tx.update(schema.redirects).set({ toPath: to }).where(eq(schema.redirects.toPath, from));
+    }
+    const [row] = await tx
+      .update(items)
+      .set({ slug, updatedByUserId: actor.id, updatedAt: new Date() })
+      .where(eq(items.id, id))
+      .returning();
+    return asItem(row);
+  });
+
+  await logActivity({
+    actor,
+    channel: actor.channel,
+    action: "content.address_changed",
+    summary: `Changed the address of the ${label(item)} from "/${current.slug}" to "/${slug}".`,
+    details: { id, from: current.slug, to: slug },
+  });
+  if (current.published) refreshPublicSite();
+  return item;
+}
+
+export async function duplicateItem(actor: Actor, id: string): Promise<ContentItem> {
+  const source = await loadItem(id);
+  const data = { ...source.draft, title: `${source.draft.title} (copy)` };
+  return createItem(actor, { type: source.type, data });
+}
+
+// ---------------------------------------------------------------------------
+// Publishing and rollback
+// ---------------------------------------------------------------------------
+
+async function saveVersion(
+  tx: Transaction,
+  item: ContentItem,
+  data: ContentData,
+  by: { id: string | null; email: string | null },
+  kind: "publish" | "rollback",
+  note?: string,
+) {
+  const [last] = await tx
+    .select({ number: sql<number>`coalesce(max(${versions.number}), 0)` })
+    .from(versions)
+    .where(eq(versions.itemId, item.id));
+  const [version] = await tx
+    .insert(versions)
+    .values({
+      id: randomUUID(),
+      itemId: item.id,
+      number: (last?.number ?? 0) + 1,
+      data,
+      kind,
+      note: note?.slice(0, 300) || null,
+      createdByUserId: by.id,
+      createdByEmail: by.email,
+    })
+    .returning();
+  return version;
+}
+
+async function publishInside(
+  tx: Transaction,
+  id: string,
+  by: { id: string | null; email: string | null },
+  note?: string,
+) {
+  const [locked] = await tx.select().from(items).where(eq(items.id, id)).for("update");
+  if (!locked) throw new ContentError("That item does not exist.");
+  const current = asItem(locked);
+  if (current.deletedAt) throw new ContentError("Take this item out of the trash first.");
+  // Publishing insists on the fields a finished item needs.
+  const data = checkContent(current.type, current.draft, { strict: true, newId: newSectionId });
+  const version = await saveVersion(tx, current, data, by, "publish", note);
+  const now = new Date();
+  const [row] = await tx
+    .update(items)
+    .set({
+      draft: data,
+      published: data,
+      publishedVersionId: version.id,
+      publishedAt: now,
+      publishAt: null,
+      hasUnpublishedChanges: false,
+      updatedAt: now,
+    })
+    .where(eq(items.id, id))
+    .returning();
+  return { item: asItem(row), version };
+}
+
+export async function publishItem(
+  actor: Actor,
+  id: string,
+  options: { note?: string } = {},
+): Promise<{ item: ContentItem; versionNumber: number }> {
+  await requireCan(actor, "content.publish");
+  const { item, version } = await getDb().transaction((tx) =>
+    publishInside(tx, id, { id: actor.id, email: actor.email }, options.note),
+  );
+  await logActivity({
+    actor,
+    channel: actor.channel,
+    action: "content.published",
+    summary: `Published the ${label(item)} (version ${version.number}).`,
+    details: { id, version: version.number },
+  });
+  refreshPublicSite();
+  return { item, versionNumber: version.number };
+}
+
+/** Sets or clears the time at which the draft publishes by itself. */
+export async function schedulePublish(
+  actor: Actor,
+  id: string,
+  when: Date | null,
+): Promise<ContentItem> {
+  await requireCan(actor, "content.publish");
+  const current = await loadItem(id);
+  if (when) {
+    if (when.getTime() <= Date.now()) throw new ContentError("Choose a time in the future.");
+    checkContent(current.type, current.draft, { strict: true });
+  }
+  const [row] = await getDb()
+    .update(items)
+    .set({ publishAt: when, updatedAt: new Date() })
+    .where(eq(items.id, id))
+    .returning();
+  const item = asItem(row);
+  await logActivity({
+    actor,
+    channel: actor.channel,
+    action: when ? "content.scheduled" : "content.schedule_cleared",
+    summary: when
+      ? `Scheduled the ${label(item)} to publish on ${when.toISOString()}.`
+      : `Cancelled the scheduled publish of the ${label(item)}.`,
+    details: { id },
+  });
+  return item;
+}
+
+/** Publishes every draft whose scheduled time has come. Run by a timer. */
+export async function publishDueItems(): Promise<number> {
+  const due = await getDb()
+    .select({ id: items.id })
+    .from(items)
+    .where(and(isNotNull(items.publishAt), lte(items.publishAt, new Date()), isNull(items.deletedAt)));
+  let published = 0;
+  for (const { id } of due) {
+    try {
+      const { item, version } = await getDb().transaction((tx) =>
+        publishInside(tx, id, { id: null, email: null }, "Scheduled publish"),
+      );
+      await logActivity({
+        channel: "system",
+        action: "content.published",
+        summary: `Published the ${label(item)} on schedule (version ${version.number}).`,
+        details: { id, version: version.number },
+      });
+      published += 1;
+    } catch (error) {
+      // A draft that is no longer complete stays a draft, with the schedule cleared.
+      await getDb().update(items).set({ publishAt: null }).where(eq(items.id, id));
+      await logActivity({
+        channel: "system",
+        action: "content.schedule_failed",
+        summary: `A scheduled publish did not happen: ${error instanceof Error ? error.message : "unknown problem"}`,
+        details: { id },
+      });
+    }
+  }
+  if (published > 0) refreshPublicSite();
+  return published;
+}
+
+/** Takes an item off the live site. Its drafts and versions are kept. */
+export async function unpublishItem(actor: Actor, id: string): Promise<ContentItem> {
+  await requireCan(actor, "content.publish");
+  const [row] = await getDb()
+    .update(items)
+    .set({
+      published: null,
+      publishedVersionId: null,
+      publishAt: null,
+      hasUnpublishedChanges: true,
+      updatedAt: new Date(),
+    })
+    .where(eq(items.id, id))
+    .returning();
+  if (!row) throw new ContentError("That item does not exist.");
+  const item = asItem(row);
+  await logActivity({
+    actor,
+    channel: actor.channel,
+    action: "content.unpublished",
+    summary: `Took the ${label(item)} off the live site.`,
+    details: { id },
+  });
+  refreshPublicSite();
+  return item;
+}
+
+/**
+ * Makes an earlier version live again. This saves a new version, so a
+ * rollback can itself be rolled back.
+ */
+export async function rollbackItem(
+  actor: Actor,
+  id: string,
+  versionNumber: number,
+): Promise<{ item: ContentItem; versionNumber: number }> {
+  await requireCan(actor, "content.rollback");
+  const result = await getDb().transaction(async (tx) => {
+    const [locked] = await tx.select().from(items).where(eq(items.id, id)).for("update");
+    if (!locked) throw new ContentError("That item does not exist.");
+    const current = asItem(locked);
+    if (current.deletedAt) throw new ContentError("Take this item out of the trash first.");
+    const [target] = await tx
+      .select()
+      .from(versions)
+      .where(and(eq(versions.itemId, id), eq(versions.number, versionNumber)));
+    if (!target) throw new ContentError(`There is no version ${versionNumber} of this item.`);
+    // Old versions are re-checked, in case the rules changed since.
+    const data = checkContent(current.type, target.data, { newId: newSectionId });
+    const version = await saveVersion(
+      tx,
+      current,
+      data,
+      { id: actor.id, email: actor.email },
+      "rollback",
+      `Restored version ${versionNumber}`,
+    );
+    const now = new Date();
+    const [row] = await tx
+      .update(items)
+      .set({
+        draft: data,
+        title: data.title,
+        published: data,
+        publishedVersionId: version.id,
+        publishedAt: now,
+        publishAt: null,
+        hasUnpublishedChanges: false,
+        updatedByUserId: actor.id,
+        updatedAt: now,
+      })
+      .where(eq(items.id, id))
+      .returning();
+    return { item: asItem(row), version };
+  });
+  await logActivity({
+    actor,
+    channel: actor.channel,
+    action: "content.rolled_back",
+    summary: `Rolled the ${label(result.item)} back to version ${versionNumber} (saved as version ${result.version.number}).`,
+    details: { id, restored: versionNumber, version: result.version.number },
+  });
+  refreshPublicSite();
+  return { item: result.item, versionNumber: result.version.number };
+}
+
+// ---------------------------------------------------------------------------
+// Trash
+// ---------------------------------------------------------------------------
+
+export async function trashItem(actor: Actor, id: string): Promise<ContentItem> {
+  await requireCan(actor, "content.delete");
+  const current = await loadItem(id);
+  if (current.type === "page" && current.slug === "" && current.published) {
+    throw new ContentError("The home page cannot go in the trash while it is live.");
+  }
+  const [row] = await getDb()
+    .update(items)
+    .set({
+      deletedAt: new Date(),
+      published: null,
+      publishedVersionId: null,
+      publishAt: null,
+      hasUnpublishedChanges: true,
+    })
+    .where(eq(items.id, id))
+    .returning();
+  const item = asItem(row);
+  await logActivity({
+    actor,
+    channel: actor.channel,
+    action: "content.trashed",
+    summary: `Moved the ${label(item)} to the trash.`,
+    details: { id },
+  });
+  if (current.published) refreshPublicSite();
+  return item;
+}
+
+export async function restoreItem(actor: Actor, id: string): Promise<ContentItem> {
+  await requireCan(actor, "content.delete");
+  const item = await getDb().transaction(async (tx) => {
+    const current = await loadItem(id, tx);
+    if (!current.deletedAt) return current;
+    // Its old address may have been taken while it was in the trash.
+    const slug = await freeSlug(tx, current.type, current.slug);
+    const [row] = await tx
+      .update(items)
+      .set({ deletedAt: null, slug })
+      .where(eq(items.id, id))
+      .returning();
+    return asItem(row);
+  });
+  await logActivity({
+    actor,
+    channel: actor.channel,
+    action: "content.restored",
+    summary: `Took the ${label(item)} out of the trash. It is a draft.`,
+    details: { id },
+  });
+  return item;
+}
+
+/**
+ * Deletes an item and its whole history for good. Admin screen only: this
+ * is never offered to chat assistants.
+ */
+export async function deleteForever(actor: Actor, id: string): Promise<void> {
+  if (actor.channel !== "admin") {
+    throw new NotAllowedError("Deleting for good is only possible in the admin screen.");
+  }
+  await requireCan(actor, "settings.manage");
+  const current = await loadItem(id);
+  if (!current.deletedAt) throw new ContentError("Move the item to the trash first.");
+  await getDb().delete(items).where(eq(items.id, id));
+  await logActivity({
+    actor,
+    action: "content.deleted",
+    summary: `Deleted the ${label(current)} for good.`,
+    details: { id, type: current.type, slug: current.slug },
+  });
+}

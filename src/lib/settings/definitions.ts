@@ -203,6 +203,70 @@ export const SETTINGS = {
       },
     ],
   },
+  search: {
+    key: "search",
+    label: "Search engines and AI",
+    description: "How search engines and AI assistants may read the site.",
+    action: "design.edit",
+    chat: true,
+    fields: [
+      {
+        kind: "boolean",
+        key: "visible",
+        label: "Let search engines list this site",
+        help: "Turn this off while a site is being built. Turned off, every page asks not to be listed.",
+      },
+      {
+        kind: "select",
+        key: "aiSearch",
+        label: "AI search and assistants",
+        help: "Services such as ChatGPT, Claude and Perplexity reading a page to answer someone, usually with a link back.",
+        options: [
+          { value: "allow", label: "Allowed" },
+          { value: "block", label: "Blocked" },
+        ],
+      },
+      {
+        kind: "select",
+        key: "aiTraining",
+        label: "AI training",
+        help: "Crawlers that collect text to train future AI models.",
+        options: [
+          { value: "allow", label: "Allowed" },
+          { value: "block", label: "Blocked" },
+        ],
+      },
+      {
+        kind: "boolean",
+        key: "indexNow",
+        label: "Tell search engines at once when something is published",
+        help: "Uses IndexNow, which Bing and several other search engines listen to.",
+      },
+      {
+        kind: "select",
+        key: "kind",
+        label: "Kind of organization",
+        options: [
+          { value: "NGO", label: "Nonprofit organization" },
+          { value: "Organization", label: "Other organization" },
+        ],
+      },
+      {
+        kind: "text",
+        key: "googleVerification",
+        label: "Google Search Console code",
+        help: "The code from the HTML tag method, only the part inside content=\"...\".",
+        max: 200,
+      },
+      {
+        kind: "text",
+        key: "bingVerification",
+        label: "Bing Webmaster Tools code",
+        help: "The code from the meta tag method.",
+        max: 200,
+      },
+    ],
+  },
 } as const satisfies Record<string, SettingsDefinition>;
 
 export type SettingsKey = keyof typeof SETTINGS;
@@ -252,7 +316,17 @@ export type AssistantSettings = {
   region: string;
   accessKeyId: string;
 };
+export type SearchSettings = {
+  visible: boolean;
+  aiSearch: "allow" | "block";
+  aiTraining: "allow" | "block";
+  indexNow: boolean;
+  kind: "NGO" | "Organization";
+  googleVerification: string;
+  bingVerification: string;
+};
 export type SettingsValues = {
+  search: SearchSettings;
   site: SiteDetails;
   menus: Menus;
   theme: Theme;
@@ -273,6 +347,7 @@ const FIRST_VALUES: Record<SettingsKey, Record<string, unknown>> = {
     paypalMode: "live",
   },
   assistant: { provider: "none" },
+  search: { visible: true, aiSearch: "allow", aiTraining: "allow", indexNow: false, kind: "NGO" },
 };
 
 /** Fills in anything missing, so a new site works before it is set up. */

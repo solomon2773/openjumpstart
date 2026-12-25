@@ -44,6 +44,7 @@ export function SettingsEditor({
           disabled={pending}
           onClick={() =>
             startTransition(async () => {
+              setResult(undefined);
               const outcome = await saveSiteSettings(settingsKey, value);
               setResult(outcome);
               if (outcome.ok) router.refresh();

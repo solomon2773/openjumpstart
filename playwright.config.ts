@@ -16,6 +16,8 @@ const baseURL = `http://localhost:${port}`;
 export const E2E_SETUP_TOKEN = "e2e-setup-code-not-a-real-secret";
 export const E2E_FAKE_STRIPE = "http://127.0.0.1:4010";
 export const E2E_FAKE_PAYPAL = "http://127.0.0.1:4011";
+/** A stand-in for the search engines' IndexNow address. */
+export const E2E_FAKE_INDEXNOW = "http://127.0.0.1:4013";
 /** A stand-in AI service for the built-in chat tests. */
 export const E2E_FAKE_AI = "http://127.0.0.1:4012";
 /** Uploaded test pictures go to a throwaway folder, emptied before each run. */
@@ -60,6 +62,7 @@ export default defineConfig({
       // Stand-ins for Stripe and PayPal, started by the donation tests.
       STRIPE_API_BASE: E2E_FAKE_STRIPE,
       PAYPAL_API_BASE: E2E_FAKE_PAYPAL,
+      INDEXNOW_ENDPOINT: `${E2E_FAKE_INDEXNOW}/indexnow`,
     },
   },
 });

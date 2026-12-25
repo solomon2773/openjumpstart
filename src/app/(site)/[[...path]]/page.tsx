@@ -9,7 +9,8 @@ import {
   Welcome,
 } from "@/components/site/views";
 import { DonatePage } from "@/components/site/donate-page";
-import { getPublicSettings } from "@/lib/content/public";
+import { type PublicItem, getPublicSettings } from "@/lib/content/public";
+import { itemData, organizationData, safeJson, websiteData } from "@/lib/seo/documents";
 import { getEnv } from "@/lib/env";
 import { pathOf, resolveRoute } from "@/lib/site/router";
 
@@ -26,8 +27,12 @@ type Props = { params: Promise<{ path?: string[] }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const segments = (await params).path ?? [];
   if (segments[0] === BUILD_CHECK) return {};
-  const [route, site] = await Promise.all([resolveRoute(segments), getPublicSettings("site")]);
-  const base = getEnv().SITE_URL;
+  const [route, site, search] = await Promise.all([
+    resolveRoute(segments),
+    getPublicSettings("site"),
+    getPublicSettings("search"),
+  ]);
+  const base = getEnv().SITE_URL.replace(/\/$/, "");
   const url = `${base}${pathOf(segments) === "/" ? "" : pathOf(segments)}`;
 
   let title = "";
@@ -61,8 +66,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: { absolute: fullTitle },
     description: description || undefined,
-    alternates: { canonical: url },
-    robots: hidden || route.kind === "welcome" ? { index: false, follow: false } : undefined,
+    alternates: {
+      canonical: url,
+      types: {
+        "application/atom+xml": `${base}/feed.xml`,
+        // The same page as plain Markdown, which AI assistants read easily.
+        ...(route.kind === "item" && !hidden && search.visible
+          ? { "text/markdown": `${base}${pathOf(segments) === "/" ? "/index" : pathOf(segments)}.md` }
+          : {}),
+      },
+    },
+    robots:
+      hidden || route.kind === "welcome" || !search.visible ? { index: false, follow: false } : undefined,
+    verification: {
+      ...(search.googleVerification ? { google: search.googleVerification } : {}),
+      ...(search.bingVerification ? { other: { "msvalidate.01": search.bingVerification } } : {}),
+    },
     openGraph: {
       title: title || site.name,
       description: description || undefined,
@@ -94,6 +113,7 @@ export default async function SitePage({ params }: Props) {
   if (route.kind === "redirect") permanentRedirect(route.to);
   return (
     <SiteFrame>
+      <StructuredData segments={segments} item={route.kind === "item" ? route.item : null} />
       {route.kind === "item" ? (
         <ItemView
           type={route.item.type}
@@ -114,4 +134,48 @@ export default async function SitePage({ params }: Props) {
       )}
     </SiteFrame>
   );
+}
+
+/**
+ * Facts about the page in the form search engines and AI assistants read
+ * (schema.org): who runs the site, and what this article, event or list of
+ * questions is.
+ */
+async function StructuredData({ segments, item }: { segments: string[]; item: PublicItem | null }) {
+  const [site, search] = await Promise.all([getPublicSettings("site"), getPublicSettings("search")]);
+  const base = getEnv().SITE_URL.replace(/\/$/, "");
+  const path = pathOf(segments);
+  const blocks: unknown[] = [];
+  if (path === "/") {
+    blocks.push(
+      organizationData({
+        name: site.name,
+        url: base,
+        kind: search.kind,
+        tagline: site.tagline,
+        logo: site.logo.src,
+        email: site.email,
+        phone: site.phone,
+        address: site.address,
+        social: site.social.map((profile) => profile.href).filter((href) => href.startsWith("https://")),
+      }),
+      websiteData({ name: site.name, url: base }),
+    );
+  }
+  if (item) {
+    blocks.push(
+      ...itemData({
+        site: base,
+        siteName: site.name,
+        type: item.type,
+        url: `${base}${path === "/" ? "" : path}` || base,
+        data: item.data,
+        publishedAt: item.createdAt,
+        updatedAt: item.publishedAt,
+      }),
+    );
+  }
+  return blocks.map((block, index) => (
+    <script key={index} type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(block) }} />
+  ));
 }

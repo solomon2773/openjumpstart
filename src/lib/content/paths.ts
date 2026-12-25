@@ -28,6 +28,8 @@ export const RESERVED_FIRST_SEGMENTS = [
   "sitemap.xml",
   "llms.txt",
   "feed.xml",
+  "indexnow-key.txt",
+  "index",
   "favicon.ico",
 ];
 

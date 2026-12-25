@@ -1,0 +1,53 @@
+import { defineConfig, devices } from "@playwright/test";
+
+/**
+ * End-to-end tests: a real browser walks through setup, invitations and
+ * permissions against a real database.
+ *
+ * They need a PostgreSQL database that is safe to empty, named in
+ * E2E_DATABASE_URL. Its name must end in "_test" (see tests/e2e/global-setup.ts).
+ * Run `npm run build` first.
+ */
+const port = Number(process.env.E2E_PORT ?? 3000);
+const baseURL = `http://localhost:${port}`;
+
+export const E2E_SETUP_TOKEN = "e2e-setup-code-not-a-real-secret";
+
+export default defineConfig({
+  testDir: "./tests/e2e",
+  globalSetup: "./tests/e2e/global-setup.ts",
+  // The steps build on each other, so run them in order in one worker.
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  reporter: process.env.CI ? [["github"], ["list"]] : "list",
+  use: {
+    baseURL,
+    trace: "retain-on-failure",
+  },
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // Set E2E_BROWSER_CHANNEL=chrome to use an installed Chrome.
+        channel: process.env.E2E_BROWSER_CHANNEL || undefined,
+      },
+    },
+  ],
+  webServer: {
+    command: "npm start",
+    url: `${baseURL}/api/health`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+    env: {
+      PORT: String(port),
+      HOSTNAME: "127.0.0.1",
+      SITE_URL: baseURL,
+      DATABASE_URL: process.env.E2E_DATABASE_URL ?? "",
+      // Fixed values for tests only. Real sites set their own secrets.
+      AUTH_SECRET: "e2e-only-secret-e2e-only-secret-e2e-only",
+      SETUP_TOKEN: E2E_SETUP_TOKEN,
+    },
+  },
+});

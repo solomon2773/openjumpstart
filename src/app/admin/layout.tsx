@@ -49,6 +49,7 @@ async function AdminFrame({ children }: { children: ReactNode }) {
       { href: "/admin/settings/site", label: "Site details" },
     );
   }
+  items.push({ href: "/admin/connect", label: "Connect an assistant" });
   if (people) items.push({ href: "/admin/users", label: "People" });
   items.push({ href: "/admin/permissions", label: "Permission levels" });
   if (activity) items.push({ href: "/admin/activity", label: "Activity" });

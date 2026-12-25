@@ -66,20 +66,68 @@ export async function signInWithPassword(
   const values = { email: typed(formData, "email") };
   if (!parsed.success) return { error: firstProblem(parsed.error), values };
 
+  // Set when an AI assistant sent the person here to sign in. It is signed
+  // by this site, and the sign-in library checks that signature.
+  const oauthQuery = typed(formData, "oauth_query");
+  let next = "/admin";
   try {
-    await getAuth().api.signInEmail({
-      body: { email: parsed.data.email, password: parsed.data.password },
+    const result = await getAuth().api.signInEmail({
+      body: {
+        email: parsed.data.email,
+        password: parsed.data.password,
+        ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
+      },
       headers: await headers(),
     });
+    next = continueTo(result) ?? next;
   } catch (error) {
+    const location = redirectTarget(error);
+    if (location) redirect(location);
     if (error instanceof APIError && error.statusCode === 429) {
       return { error: describeAuthError(error), values };
+    }
+    if (oauthQuery && error instanceof APIError && error.statusCode === 400) {
+      return {
+        error: "This sign-in request from your assistant has expired. Go back to the assistant and connect again.",
+        values,
+      };
     }
     // One message for every other failure, so it does not reveal whether
     // the email address has an account.
     return { error: "The email address or password is not correct.", values };
   }
-  redirect("/admin");
+  redirect(next);
+}
+
+/** Where the sign-in library wants the browser to go next, if anywhere. */
+function continueTo(result: unknown): string | undefined {
+  const url = (result as { url?: unknown } | null)?.url;
+  return typeof url === "string" && url ? url : undefined;
+}
+
+function redirectTarget(error: unknown): string | undefined {
+  if (!(error instanceof APIError) || error.statusCode !== 302) return undefined;
+  const headersOf = error.headers as Headers | Record<string, string> | undefined;
+  const location =
+    headersOf instanceof Headers ? headersOf.get("location") : headersOf?.location ?? headersOf?.Location;
+  return location || undefined;
+}
+
+/** The person's answer on the consent page shown before an assistant connects. */
+export async function answerConsent(formData: FormData): Promise<void> {
+  const accept = formData.get("answer") === "allow";
+  let next: string | undefined;
+  try {
+    const result = await getAuth().api.oauth2Consent({
+      body: { accept, oauth_query: typed(formData, "oauth_query") },
+      headers: await headers(),
+    });
+    next = continueTo(result);
+  } catch (error) {
+    next = redirectTarget(error);
+    if (!next) redirect("/consent?error=expired");
+  }
+  redirect(next ?? "/admin");
 }
 
 export async function signInWithProvider(formData: FormData): Promise<void> {
@@ -91,6 +139,7 @@ export async function signInWithProvider(formData: FormData): Promise<void> {
   const result = await getAuth().api.signInSocial({
     body: {
       provider,
+      ...(typed(formData, "oauth_query") ? { oauth_query: typed(formData, "oauth_query") } : {}),
       callbackURL: "/admin",
       errorCallbackURL: "/sign-in",
     },

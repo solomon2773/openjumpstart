@@ -264,3 +264,4 @@ export const siteSettingsVersions = pgTable(
   },
   (table) => [uniqueIndex("site_settings_versions_key_number_idx").on(table.key, table.number)],
 );
+export * from "./schema-oauth";

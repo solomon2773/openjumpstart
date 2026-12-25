@@ -164,3 +164,10 @@ test("a page in the trash is off the site and can come back as a draft", async (
   await expect(page.getByRole("row", { name: /About us/ }).getByText("Draft")).toBeVisible();
   expect((await page.request.get("/about")).status()).toBe(404);
 });
+
+test("the app's private clock address is closed to everyone else", async () => {
+  expect((await page.request.post("/api/internal/clock")).status()).toBe(404);
+  expect(
+    (await page.request.post("/api/internal/clock", { headers: { authorization: "Bearer guess" } })).status(),
+  ).toBe(404);
+});

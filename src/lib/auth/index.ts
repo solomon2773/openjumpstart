@@ -2,6 +2,10 @@ import "server-only";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
+import { jwt } from "better-auth/plugins";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
 import { getDb, schema } from "@/lib/db";
 import { enabledSocialProviders, getEnv } from "@/lib/env";
 import { logActivity } from "@/lib/activity";
@@ -16,6 +20,46 @@ import {
 } from "./invitations";
 
 export const MIN_PASSWORD_LENGTH = 12;
+
+/** The address assistants connect to, or null when chat cannot be offered. */
+export function mcpResource(siteUrl: string): string | null {
+  const url = new URL(siteUrl);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  // The standard only allows plain http on the same computer, for testing.
+  if (url.protocol !== "https:" && !loopback) return null;
+  return `${url.origin}/api/mcp`;
+}
+
+/**
+ * The plugins behind the chat connection. An assistant such as Claude or
+ * ChatGPT sends the person to this site's own sign-in page, the person
+ * agrees on a consent page, and the assistant receives a token that is
+ * only valid for this site's chat address. It never sees a password.
+ */
+function chatConnectionPlugins(siteUrl: string) {
+  const resource = mcpResource(siteUrl);
+  if (!resource) {
+    console.warn(
+      "openjumpstart: the chat connection is off because SITE_URL is not an https:// address.",
+    );
+    return [];
+  }
+  return [
+    jwt({ disableSettingJwtHeader: true }),
+    mcp({
+      loginPage: "/sign-in",
+      consentPage: "/consent",
+      resource,
+      // Assistants introduce themselves in one of two standard ways. Both
+      // are accepted. Introducing itself gives an assistant no access: a
+      // person with an account must still sign in and agree.
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
+      clientRegistrationDefaultApplicationType: "infer",
+    }),
+    cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+  ];
+}
 
 /** The pending invitation that entitles this email to an account, if any. */
 async function invitationFor(email: string) {
@@ -134,7 +178,10 @@ function createAuth() {
     advanced: {
       cookiePrefix: COOKIE_PREFIX,
     },
-    plugins: [nextCookies()],
+    // The token address belongs to the chat connection, not the JWT plugin.
+    disabledPaths: ["/token"],
+    // nextCookies must stay last.
+    plugins: [...chatConnectionPlugins(env.SITE_URL), nextCookies()],
   });
 }
 

@@ -7,6 +7,7 @@ import {
   createFirstAdmin,
   signInWithPassword,
 } from "@/app/(auth)/actions";
+import { OAuthQueryField } from "@/components/oauth-query-field";
 import { Button, Field, Notice } from "@/components/ui";
 
 /**
@@ -41,6 +42,7 @@ export function PasswordSignInForm() {
         autoComplete="current-password"
         required
       />
+      <OAuthQueryField />
       <Button type="submit" variant="dark" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>

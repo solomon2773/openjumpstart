@@ -25,7 +25,7 @@ export default async function globalSetup() {
     await client.query(
       `truncate table users, invitations, permission_settings, activity_log, rate_limits,
          verifications, content_items, categories, redirects, site_settings,
-         site_settings_versions, oauth_clients, jwks, media cascade`,
+         site_settings_versions, oauth_clients, jwks, media, subscribers, secrets, donations cascade`,
     );
   } finally {
     await client.end();

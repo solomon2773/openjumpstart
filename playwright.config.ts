@@ -14,6 +14,8 @@ const port = Number(process.env.E2E_PORT ?? 3000);
 const baseURL = `http://localhost:${port}`;
 
 export const E2E_SETUP_TOKEN = "e2e-setup-code-not-a-real-secret";
+export const E2E_FAKE_STRIPE = "http://127.0.0.1:4010";
+export const E2E_FAKE_PAYPAL = "http://127.0.0.1:4011";
 /** Uploaded test pictures go to a throwaway folder, emptied before each run. */
 export const E2E_MEDIA_DIR = path.join(os.tmpdir(), "openjumpstart-e2e-media");
 
@@ -53,6 +55,9 @@ export default defineConfig({
       AUTH_SECRET: "e2e-only-secret-e2e-only-secret-e2e-only",
       SETUP_TOKEN: E2E_SETUP_TOKEN,
       MEDIA_DIR: E2E_MEDIA_DIR,
+      // Stand-ins for Stripe and PayPal, started by the donation tests.
+      STRIPE_API_BASE: E2E_FAKE_STRIPE,
+      PAYPAL_API_BASE: E2E_FAKE_PAYPAL,
     },
   },
 });

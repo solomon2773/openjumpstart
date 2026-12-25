@@ -3,6 +3,7 @@
  * admin form and the chat tools are built from the same description.
  */
 import { type Field, buildSchema } from "@/lib/content/fields";
+import { CURRENCIES } from "@/lib/donations/rules";
 import type { Action } from "@/lib/permissions";
 import { CORNERS, DEFAULT_THEME, FONTS, type Theme } from "@/lib/theme";
 
@@ -89,6 +90,67 @@ export const SETTINGS = {
       { kind: "select", key: "corners", label: "Corners", options: CORNERS.map(({ value, label }) => ({ value, label })) },
     ],
   },
+  donations: {
+    key: "donations",
+    label: "Donation settings",
+    description: "How the site takes donations, and the words on the donation page.",
+    action: "settings.manage",
+    // Where money goes is changed in the admin screen only, never by chat.
+    chat: false,
+    fields: [
+      {
+        kind: "select",
+        key: "mode",
+        label: "How donations work",
+        options: [
+          { value: "off", label: "Off: no donation page" },
+          { value: "link", label: "Open a payment link I already have" },
+          { value: "form", label: "Donation form on this site, paid on Stripe or PayPal" },
+        ],
+      },
+      {
+        kind: "url",
+        key: "link",
+        label: "Payment link",
+        help: "For the payment link choice. For example a Stripe payment link, starting with https://.",
+      },
+      { kind: "text", key: "heading", label: "Heading of the donation page", max: 120 },
+      { kind: "longtext", key: "text", label: "Text under the heading", max: 600 },
+      { kind: "select", key: "currency", label: "Currency", options: [...CURRENCIES] },
+      {
+        kind: "list",
+        key: "amounts",
+        label: "Suggested amounts",
+        itemLabel: "Amount",
+        max: 6,
+        fields: [{ kind: "number", key: "amount", label: "Amount", min: 1, max: 100_000, required: true }],
+      },
+      { kind: "boolean", key: "allowCustom", label: "Let donors type their own amount" },
+      { kind: "boolean", key: "allowMonthly", label: "Offer monthly donations (card payments only)" },
+      {
+        kind: "select",
+        key: "paypalMode",
+        label: "PayPal account type",
+        options: [
+          { value: "live", label: "Live: real payments" },
+          { value: "sandbox", label: "Sandbox: test payments only" },
+        ],
+      },
+      {
+        kind: "longtext",
+        key: "thanks",
+        label: "Thank-you message after a donation",
+        max: 600,
+      },
+      {
+        kind: "text",
+        key: "taxNote",
+        label: "Tax note under the form",
+        help: "For example: Donations are tax-deductible in the US. EIN 12-3456789.",
+        max: 300,
+      },
+    ],
+  },
 } as const satisfies Record<string, SettingsDefinition>;
 
 export type SettingsKey = keyof typeof SETTINGS;
@@ -118,12 +180,33 @@ export type Menus = {
   buttonHref: string;
   footer: LinkItem[];
 };
-export type SettingsValues = { site: SiteDetails; menus: Menus; theme: Theme };
+export type DonationSettings = {
+  mode: "off" | "link" | "form";
+  link: string;
+  heading: string;
+  text: string;
+  currency: string;
+  amounts: { amount: number }[];
+  allowCustom: boolean;
+  allowMonthly: boolean;
+  paypalMode: "live" | "sandbox";
+  thanks: string;
+  taxNote: string;
+};
+export type SettingsValues = { site: SiteDetails; menus: Menus; theme: Theme; donations: DonationSettings };
 
 const FIRST_VALUES: Record<SettingsKey, Record<string, unknown>> = {
   site: { name: "Our organization" },
   menus: {},
   theme: { ...DEFAULT_THEME },
+  donations: {
+    mode: "off",
+    currency: "usd",
+    amounts: [{ amount: 25 }, { amount: 50 }, { amount: 100 }, { amount: 250 }],
+    allowCustom: true,
+    allowMonthly: true,
+    paypalMode: "live",
+  },
 };
 
 /** Fills in anything missing, so a new site works before it is set up. */

@@ -1,4 +1,6 @@
-import { Band, ButtonLink, SectionHeading } from "./parts";
+import { GiveBox } from "./donate-page";
+import { Band, SectionHeading } from "./parts";
+import { NewsletterForm } from "./visitor-forms";
 
 /**
  * Sections that take something from the visitor: a donation or a mailing
@@ -13,18 +15,19 @@ export function DonateSection({ props }: { props: Props }) {
   return (
     <Band tone="tint" narrow>
       <SectionHeading heading={text(props.heading) || "Support our work"} intro={text(props.text)} />
-      <div>
-        <ButtonLink
-          href={project ? `/donate/${project}` : "/donate"}
-          label="Donate"
-          variant="accent"
-        />
-      </div>
+      <GiveBox project={project || undefined} />
     </Band>
   );
 }
 
 export function NewsletterSection({ props }: { props: Props }) {
-  void props;
-  return null;
+  return (
+    <Band tone="tint" narrow>
+      <SectionHeading
+        heading={text(props.heading) || "Stay in touch"}
+        intro={text(props.text) || "Get our news and stories by email, a few times a year."}
+      />
+      <NewsletterForm buttonLabel={text(props.buttonLabel) || "Sign up"} />
+    </Band>
+  );
 }

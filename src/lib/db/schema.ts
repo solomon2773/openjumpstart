@@ -286,4 +286,68 @@ export const media = pgTable(
   (table) => [index("media_created_idx").on(table.createdAt)],
 );
 
+/** People who joined the mailing list on the public site. */
+export const subscribers = pgTable(
+  "subscribers",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    name: text("name").notNull().default(""),
+    /** "subscribed" or "unsubscribed". */
+    status: text("status").notNull().default("subscribed"),
+    /** The secret part of this person's unsubscribe link. */
+    token: text("token").notNull(),
+    /** The page the person signed up on. */
+    source: text("source").notNull().default(""),
+    createdAt: createdAt(),
+    unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("subscribers_email_idx").on(table.email),
+    uniqueIndex("subscribers_token_idx").on(table.token),
+  ],
+);
+
+/**
+ * Keys for outside services (payment accounts, AI providers), stored
+ * encrypted. The app can use them, but never shows them again.
+ */
+export const secrets = pgTable("secrets", {
+  name: text("name").primaryKey(),
+  ciphertext: text("ciphertext").notNull(),
+  /** The last few characters, so an admin can tell which key is saved. */
+  hint: text("hint").notNull().default(""),
+  updatedByEmail: text("updated_by_email"),
+  updatedAt: updatedAt(),
+});
+
+/** A record of each donation started or received through the site. */
+export const donations = pgTable(
+  "donations",
+  {
+    id: text("id").primaryKey(),
+    /** "stripe" or "paypal". */
+    provider: text("provider").notNull(),
+    /** The payment service's own id for this donation. */
+    providerRef: text("provider_ref").notNull(),
+    /** "started", "paid", "refunded" or "failed". */
+    status: text("status").notNull().default("started"),
+    /** In the smallest unit of the currency, for example cents. */
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull(),
+    monthly: boolean("monthly").notNull().default(false),
+    projectId: text("project_id"),
+    projectTitle: text("project_title").notNull().default(""),
+    donorName: text("donor_name").notNull().default(""),
+    donorEmail: text("donor_email").notNull().default(""),
+    createdAt: createdAt(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("donations_provider_ref_idx").on(table.provider, table.providerRef),
+    index("donations_created_idx").on(table.createdAt),
+    index("donations_project_idx").on(table.projectId),
+  ],
+);
+
 export * from "./schema-oauth";

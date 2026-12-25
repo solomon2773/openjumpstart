@@ -116,7 +116,7 @@ export async function addPicture(
   actor: Actor,
   input: { bytes: Buffer; filename: string; alt?: string },
 ): Promise<MediaItem> {
-  await requireCan(actor, "content.draft");
+  await requireCan(actor, "media.upload");
   const prepared = await preparePicture(input.bytes);
   const id = randomBytes(8).toString("hex");
   await getFileStore().put(`${id}/original.${prepared.extension}`, prepared.body, MIME[prepared.extension]);
@@ -165,7 +165,7 @@ export async function getMedia(id: string): Promise<MediaItem | null> {
 
 /** Changes the description read out to people who cannot see the picture. */
 export async function describePicture(actor: Actor, id: string, alt: string): Promise<MediaItem> {
-  await requireCan(actor, "content.draft");
+  await requireCan(actor, "media.upload");
   const [row] = await getDb()
     .update(table)
     .set({ alt: alt.trim().slice(0, 300) })

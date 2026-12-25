@@ -71,6 +71,9 @@ export function slugProblem(type: ContentType, slug: string): string | null {
   }
   if (!SEGMENT.test(slug)) return "Use lower-case letters, numbers and dashes in the address.";
   if (type === "post" && slug === "category") return 'A post cannot be called "category".';
+  if (type === "project" && (slug === "thanks" || slug === "paypal-return")) {
+    return `A donation project cannot be called "${slug}", which the site uses itself.`;
+  }
   return null;
 }
 

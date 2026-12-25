@@ -11,7 +11,7 @@ type SearchParams = Promise<{ search?: string }>;
 
 export default async function MediaPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireUser();
-  if (!(await userCan(user, "content.draft"))) return <NoAccess />;
+  if (!(await userCan(user, "media.upload"))) return <NoAccess />;
   const { search } = await searchParams;
   const [items, canRemove] = await Promise.all([
     listMedia({ search, limit: 120 }),

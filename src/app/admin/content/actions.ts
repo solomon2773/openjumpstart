@@ -11,6 +11,7 @@ import {
   deleteForever,
   duplicateItem,
   publishItem,
+  refreshPublicSite,
   restoreItem,
   rollbackItem,
   schedulePublish,
@@ -19,7 +20,9 @@ import {
   updateDraft,
 } from "@/lib/content/service";
 import { CONTENT_DEFINITIONS, ContentError, isContentType } from "@/lib/content/types";
+import { removeSubscriber } from "@/lib/audience/service";
 import { describePicture, removePicture } from "@/lib/media/service";
+import { clearSecret, isSecretName, saveSecret } from "@/lib/secrets";
 import { isSettingsKey } from "@/lib/settings/definitions";
 import { rollbackSettings, saveSettings } from "@/lib/settings/service";
 
@@ -192,6 +195,32 @@ export async function describeMedia(id: string, alt: string): Promise<Result> {
 export async function removeMedia(id: string): Promise<Result> {
   return attempt(async () => {
     await removePicture(await requireActor(), id);
+    return "Removed.";
+  });
+}
+
+export async function removeFromMailingList(id: string): Promise<Result> {
+  return attempt(async () => {
+    await removeSubscriber(await requireActor(), id);
+    return "Removed.";
+  });
+}
+
+/** Saves a key for an outside service. It is stored encrypted and never shown again. */
+export async function saveKey(name: string, _previous: Result | undefined, formData: FormData): Promise<Result> {
+  return attempt(async () => {
+    if (!isSecretName(name)) throw new ContentError("Unknown key.");
+    await saveSecret(await requireActor(), name, String(formData.get("value") ?? ""));
+    refreshPublicSite();
+    return "Saved. The key is stored encrypted and will not be shown again.";
+  });
+}
+
+export async function removeKey(name: string): Promise<Result> {
+  return attempt(async () => {
+    if (!isSecretName(name)) throw new ContentError("Unknown key.");
+    await clearSecret(await requireActor(), name);
+    refreshPublicSite();
     return "Removed.";
   });
 }

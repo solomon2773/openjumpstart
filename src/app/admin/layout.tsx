@@ -22,12 +22,15 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 async function AdminFrame({ children }: { children: ReactNode }) {
   const user = await requireUser();
 
-  const [draft, publish, design, people, activity] = await Promise.all([
+  const [draft, publish, design, people, activity, donations, mailingList, settings] = await Promise.all([
     userCan(user, "content.draft"),
     userCan(user, "content.publish"),
     userCan(user, "design.edit"),
     userCan(user, "users.manage"),
     userCan(user, "activity.view"),
+    userCan(user, "donations.view"),
+    userCan(user, "mailing_list.view"),
+    userCan(user, "settings.manage"),
   ]);
   const items: NavItem[] = [{ href: "/admin", label: "Dashboard" }];
   if (draft) {
@@ -51,6 +54,9 @@ async function AdminFrame({ children }: { children: ReactNode }) {
       { href: "/admin/settings/site", label: "Site details" },
     );
   }
+  if (donations) items.push({ href: "/admin/donations", label: "Donations" });
+  if (settings) items.push({ href: "/admin/settings/donations", label: "Donation settings" });
+  if (mailingList) items.push({ href: "/admin/subscribers", label: "Mailing list" });
   items.push({ href: "/admin/connect", label: "Connect an assistant" });
   if (people) items.push({ href: "/admin/users", label: "People" });
   items.push({ href: "/admin/permissions", label: "Permission levels" });

@@ -19,6 +19,7 @@ import {
   updateDraft,
 } from "@/lib/content/service";
 import { CONTENT_DEFINITIONS, ContentError, isContentType } from "@/lib/content/types";
+import { describePicture, removePicture } from "@/lib/media/service";
 import { isSettingsKey } from "@/lib/settings/definitions";
 import { rollbackSettings, saveSettings } from "@/lib/settings/service";
 
@@ -178,5 +179,19 @@ export async function removeCategory(slug: string): Promise<Result> {
   return attempt(async () => {
     await deleteCategory(await requireActor(), slug);
     return "Category deleted. Its posts are kept.";
+  });
+}
+
+export async function describeMedia(id: string, alt: string): Promise<Result> {
+  return attempt(async () => {
+    await describePicture(await requireActor(), id, alt);
+    return "Saved.";
+  });
+}
+
+export async function removeMedia(id: string): Promise<Result> {
+  return attempt(async () => {
+    await removePicture(await requireActor(), id);
+    return "Removed.";
   });
 }

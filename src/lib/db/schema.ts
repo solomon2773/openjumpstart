@@ -264,4 +264,26 @@ export const siteSettingsVersions = pgTable(
   },
   (table) => [uniqueIndex("site_settings_versions_key_number_idx").on(table.key, table.number)],
 );
+/**
+ * The image library. The files themselves live in file storage (a folder
+ * or a bucket); this table remembers what each one is.
+ */
+export const media = pgTable(
+  "media",
+  {
+    id: text("id").primaryKey(),
+    filename: text("filename").notNull(),
+    extension: text("extension").notNull(),
+    mime: text("mime").notNull(),
+    bytes: integer("bytes").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    alt: text("alt").notNull().default(""),
+    createdByUserId: text("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdByEmail: text("created_by_email"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("media_created_idx").on(table.createdAt)],
+);
+
 export * from "./schema-oauth";

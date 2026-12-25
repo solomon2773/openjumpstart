@@ -4,6 +4,7 @@
  */
 import { type Field, buildSchema } from "@/lib/content/fields";
 import type { Action } from "@/lib/permissions";
+import { CORNERS, DEFAULT_THEME, FONTS, type Theme } from "@/lib/theme";
 
 export type SettingsDefinition = {
   key: string;
@@ -68,6 +69,26 @@ export const SETTINGS = {
       { kind: "list", key: "footer", label: "Footer menu", itemLabel: "Link", max: 16, fields: link },
     ],
   },
+  theme: {
+    key: "theme",
+    label: "Design",
+    description: "The colors, fonts and corner rounding of the public site.",
+    action: "design.edit",
+    chat: true,
+    fields: [
+      {
+        kind: "color",
+        key: "accent",
+        label: "Accent color",
+        help: "Used for buttons, links and labels. Often the main color of the logo.",
+      },
+      { kind: "color", key: "dark", label: "Dark color", help: "Used for text and the footer." },
+      { kind: "color", key: "tint", label: "Background tint", help: "A very light color behind every other band of a page." },
+      { kind: "select", key: "headingFont", label: "Heading font", options: FONTS.map(({ value, label }) => ({ value, label })) },
+      { kind: "select", key: "bodyFont", label: "Text font", options: FONTS.map(({ value, label }) => ({ value, label })) },
+      { kind: "select", key: "corners", label: "Corners", options: CORNERS.map(({ value, label }) => ({ value, label })) },
+    ],
+  },
 } as const satisfies Record<string, SettingsDefinition>;
 
 export type SettingsKey = keyof typeof SETTINGS;
@@ -97,11 +118,12 @@ export type Menus = {
   buttonHref: string;
   footer: LinkItem[];
 };
-export type SettingsValues = { site: SiteDetails; menus: Menus };
+export type SettingsValues = { site: SiteDetails; menus: Menus; theme: Theme };
 
 const FIRST_VALUES: Record<SettingsKey, Record<string, unknown>> = {
   site: { name: "Our organization" },
   menus: {},
+  theme: { ...DEFAULT_THEME },
 };
 
 /** Fills in anything missing, so a new site works before it is set up. */

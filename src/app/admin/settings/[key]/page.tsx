@@ -29,7 +29,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ key: 
   return (
     <>
       <PageHeading title={definition.label} lead={`${definition.description} Changes here are live as soon as they are saved.`} />
-      <SettingsEditor key={current ?? 0} settingsKey={key} initial={value} />
+      <SettingsEditor key={key} settingsKey={key} stamp={current ?? 0} initial={value} />
       {versions.length > 1 ? (
         <div className="flex flex-col gap-3">
           <h2 className="font-display text-xl font-bold">Earlier versions</h2>

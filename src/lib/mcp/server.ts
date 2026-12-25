@@ -1,4 +1,5 @@
 import "server-only";
+import { describePicture, listMedia } from "@/lib/media/service";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type Actor, NotAllowedError, actorCan } from "@/lib/actor";
@@ -337,6 +338,36 @@ export function buildMcpServer(actor: Actor): McpServer {
     "Takes an item out of the trash. It comes back as a draft.",
     { id: itemId },
     async ({ id }) => summary(await restoreItem(actor, id), site),
+  );
+
+  // --- Pictures -----------------------------------------------------------
+
+  tool(
+    "list_pictures",
+    "List pictures in the library",
+    'Lists pictures in the site\'s library, newest first. Use a picture by putting its `src` in any image field, as {"src": "...", "alt": "..."}.',
+    { search: z.string().optional().describe("Part of the file name or description") },
+    async ({ search }) =>
+      (await listMedia({ search, limit: 50 })).map(({ id, src, alt, filename, width, height }) => ({
+        id,
+        src,
+        alt,
+        filename,
+        width,
+        height,
+      })),
+    "read",
+  );
+
+  tool(
+    "describe_picture",
+    "Describe a picture",
+    "Sets the description of a library picture that is read out to people who cannot see it.",
+    { id: z.string(), alt: z.string().max(300) },
+    async ({ id, alt }) => {
+      const item = await describePicture(actor, id, alt);
+      return { id: item.id, src: item.src, alt: item.alt };
+    },
   );
 
   // --- Blog categories ----------------------------------------------------

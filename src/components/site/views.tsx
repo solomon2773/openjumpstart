@@ -1,4 +1,5 @@
-/* eslint-disable @next/next/no-img-element */
+ 
+import { Picture } from "./picture";
 import Link from "next/link";
 import type { ImageValue } from "@/lib/content/fields";
 import {
@@ -48,9 +49,10 @@ function TitleBand({
 function Cover({ value }: { value: ImageValue }) {
   if (!value.src) return null;
   return (
-    <img
-      src={value.src}
-      alt={value.alt}
+    <Picture
+      value={value}
+      eager
+      sizes="(min-width: 900px) 800px, 100vw"
       className="block h-auto w-full rounded-card border border-line"
     />
   );

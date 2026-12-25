@@ -36,6 +36,7 @@ async function AdminFrame({ children }: { children: ReactNode }) {
       { href: "/admin/content/post", label: "Blog posts" },
     );
     if (publish) items.push({ href: "/admin/categories", label: "Blog categories" });
+    items.push({ href: "/admin/media", label: "Pictures" });
     items.push(
       { href: "/admin/content/event", label: "Events" },
       { href: "/admin/content/program", label: "Programs" },
@@ -45,6 +46,7 @@ async function AdminFrame({ children }: { children: ReactNode }) {
   }
   if (design) {
     items.push(
+      { href: "/admin/settings/theme", label: "Design" },
       { href: "/admin/settings/menus", label: "Menus" },
       { href: "/admin/settings/site", label: "Site details" },
     );

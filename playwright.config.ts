@@ -1,3 +1,5 @@
+import os from "node:os";
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 /**
@@ -12,6 +14,8 @@ const port = Number(process.env.E2E_PORT ?? 3000);
 const baseURL = `http://localhost:${port}`;
 
 export const E2E_SETUP_TOKEN = "e2e-setup-code-not-a-real-secret";
+/** Uploaded test pictures go to a throwaway folder, emptied before each run. */
+export const E2E_MEDIA_DIR = path.join(os.tmpdir(), "openjumpstart-e2e-media");
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -48,6 +52,7 @@ export default defineConfig({
       // Fixed values for tests only. Real sites set their own secrets.
       AUTH_SECRET: "e2e-only-secret-e2e-only-secret-e2e-only",
       SETUP_TOKEN: E2E_SETUP_TOKEN,
+      MEDIA_DIR: E2E_MEDIA_DIR,
     },
   },
 });

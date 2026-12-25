@@ -14,6 +14,7 @@ export const RESERVED_FIRST_SEGMENTS = [
   "sign-in",
   "setup",
   "invite",
+  "consent",
   "preview",
   "media",
   "blog",

@@ -43,6 +43,12 @@ describe("default permissions", () => {
     expect(can("admin", "users.manage")).toBe(true);
   });
 
+  it("keeps copying a site with admins, and never lets it be opened to lower levels", () => {
+    expect(can("publisher", "site.import")).toBe(false);
+    expect(can("admin", "site.import")).toBe(true);
+    expect(can("publisher", "site.import", { "site.import": "contributor" })).toBe(false);
+  });
+
   it("keeps permission settings with the super admin", () => {
     expect(can("admin", "permissions.manage")).toBe(false);
   });

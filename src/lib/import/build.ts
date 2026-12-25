@@ -7,7 +7,9 @@ import { RESERVED_FIRST_SEGMENTS, slugify } from "@/lib/content/paths";
 
 export type PictureMap = Map<string, { src: string }>;
 
-const PICTURE = /!\[((?:\\.|[^\]\\])*)\]\(([^)\s]+)\)/g;
+// Brackets that come from page text are escaped with a backslash, and these
+// patterns skip those, so only pictures and links the copier wrote itself match.
+const PICTURE = /(?<!\\)!\[((?:\\.|[^\]\\])*)\]\(([^)\s]+)\)/g;
 const unescape = (text: string) => text.replace(/\\(.)/g, "$1");
 
 /** Points pictures in the text at the library copies. A picture that could not be copied is taken out. */
@@ -129,7 +131,7 @@ export function remapLink(href: string, source: URL, moved: Map<string, string>)
 
 /** Rewrites the links inside copied text so they stay on the new site. */
 export function remapLinks(markdown: string, source: URL, moved: Map<string, string>): string {
-  return markdown.replace(/(?<!!)\[((?:\\.|[^\]\\])*)\]\(([^)\s]+)\)/g, (whole, label: string, href: string) => {
+  return markdown.replace(/(?<![!\\])\[((?:\\.|[^\]\\])*)\]\(([^)\s]+)\)/g, (whole, label: string, href: string) => {
     const next = remapLink(href, source, moved);
     return next === href ? whole : `[${label}](${next})`;
   });

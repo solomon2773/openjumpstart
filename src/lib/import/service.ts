@@ -12,7 +12,7 @@ import { addPicture, preparePicture } from "@/lib/media/service";
 import { getSettings, saveSettings } from "@/lib/settings/service";
 import { checkSourceUrl, pageKey, sameSite } from "./addresses";
 import { type PictureMap, buildSections, placeFor, remapLink, remapLinks, rewritePictures } from "./build";
-import { type ExtractedPage, extractPage, extractSite, sitemapLinks } from "./extract";
+import { type ExtractedPage, PageUnreadable, extractPage, extractSite, sitemapLinks } from "./extract";
 import { FetchRefused, safeGet } from "./safe-fetch";
 
 /**
@@ -92,7 +92,7 @@ function fileNameOf(url: URL): string {
 const pause = () => new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
 const pathOf = (address: string) => new URL(address).pathname.replace(/\/+$/, "") || "/";
 const readable = (error: unknown) =>
-  error instanceof FetchRefused ? error.message : "The website could not be reached.";
+  error instanceof FetchRefused || error instanceof PageUnreadable ? error.message : "The website could not be reached.";
 
 /** Marks copies that stopped without finishing, for example because the site restarted. */
 async function closeStale(): Promise<void> {
@@ -221,9 +221,9 @@ async function runImport(id: string, actor: Actor): Promise<void> {
           const url = new URL(link, base);
           if (!sameSite(url, base)) continue;
           const inner = await safeGet(url, { accept: "application/xml,text/xml,*/*;q=0.5" }).catch(() => null);
-          if (inner?.status === 200) sitemapLinks(decode(inner.body, inner.contentType)).forEach(add);
+          if (inner?.status === 200) sitemapLinks(decode(inner.body, inner.contentType)).slice(0, 5000).forEach(add);
         }
-        links.forEach(add);
+        links.slice(0, 5000).forEach(add);
       }
     } catch {
       // No sitemap: the links between pages are enough.
@@ -437,7 +437,7 @@ async function runImport(id: string, actor: Actor): Promise<void> {
     });
   } catch (error) {
     report.problem = readable(error);
-    if (!(error instanceof FetchRefused)) console.error("Site copy failed:", error);
+    if (!(error instanceof FetchRefused || error instanceof PageUnreadable)) console.error("Site copy failed:", error);
     await getDb()
       .update(table)
       .set({ status: "failed", progress: report.problem, report, finishedAt: new Date() })

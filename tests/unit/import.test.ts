@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { checkSourceUrl, isPublicAddress, pageKey, sameSite } from "@/lib/import/addresses";
 import { buildSections, placeFor, remapLinks, rewritePictures } from "@/lib/import/build";
-import { extractPage, extractSite, sitemapLinks } from "@/lib/import/extract";
+import { PageUnreadable, extractPage, extractSite, sitemapLinks } from "@/lib/import/extract";
 
 describe("which network addresses the copier may read", () => {
   it("accepts addresses on the public internet", () => {
@@ -167,6 +167,48 @@ describe("reading a page", () => {
     // The typed-out link stays plain text, because its brackets are escaped.
     expect(result.markdown).toContain("\\[x\\](javascript:alert(1))");
     expect(result.markdown).not.toMatch(/(?<!\\)\]\(javascript:/);
+  });
+});
+
+describe("reading a hostile or broken page", () => {
+  const url = new URL("https://www.example.org/odd");
+  const timed = (work: () => unknown) => {
+    const started = Date.now();
+    work();
+    return Date.now() - started;
+  };
+
+  it("refuses a page nested absurdly deep, at once", () => {
+    // About 3 MB, the largest page the copier downloads. Read to the end,
+    // nesting this deep would keep the server busy for minutes.
+    const depth = 270_000;
+    const html = `<html><head><title>Deep</title></head><body><main>${"<div>".repeat(depth)}x${"</div>".repeat(depth)}</main></body></html>`;
+    expect(timed(() => expect(() => extractPage(html, url)).toThrow(PageUnreadable))).toBeLessThan(1500);
+    expect(timed(() => expect(() => extractSite(html, url)).toThrow(PageUnreadable))).toBeLessThan(1500);
+    expect(timed(() => expect(() => sitemapLinks(`<a>${"<b>".repeat(depth)}`)).toThrow(PageUnreadable))).toBeLessThan(1500);
+  });
+
+  it("reads a page as deep as real pages get", () => {
+    const html = `<html><head><title>Fine</title></head><body><main>${"<div>".repeat(120)}<p>${"deep but fine ".repeat(10)}</p>${"</div>".repeat(120)}</main></body></html>`;
+    expect(extractPage(html, url).markdown).toContain("deep but fine");
+  });
+
+  it("stays quick on a very wide page full of menus, links and brackets", () => {
+    const wide = `<html><head><title>Wide</title></head><body><header>${"<nav><a href='/x'>x</a></nav>".repeat(40_000)}</header><main>${"<nav></nav>".repeat(100_000)}<p>${"[[[![![ ]( ".repeat(20_000)}</p></main></body></html>`;
+    let markdown = "";
+    expect(timed(() => (markdown = extractPage(wide, url).markdown))).toBeLessThan(4000);
+    expect(timed(() => extractSite(wide, url))).toBeLessThan(4000);
+    // The longest text the copier keeps, made only of brackets.
+    expect(markdown.length).toBeGreaterThan(50_000);
+    expect(timed(() => remapLinks(rewritePictures(markdown, new Map()), url, new Map()))).toBeLessThan(1500);
+    expect(timed(() => buildSections({ title: "Wide", description: "", cover: null, markdown }))).toBeLessThan(1500);
+  });
+
+  it("copes with markup that is cut off or not HTML at all", () => {
+    for (const html of ["", "<", "<html><body><main><p>unclosed", "\u0000\u0001 not html \ud800", "<a href='http://[bad'>x</a><img srcset=',,,'>"]) {
+      expect(() => extractPage(html, url), JSON.stringify(html)).not.toThrow();
+      expect(() => extractSite(html, url), JSON.stringify(html)).not.toThrow();
+    }
   });
 });
 

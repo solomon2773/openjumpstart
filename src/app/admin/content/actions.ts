@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { NotAllowedError } from "@/lib/actor";
+import { generateText } from "ai";
+import { NotAllowedError, requireCan } from "@/lib/actor";
+import { getAssistantModel } from "@/lib/assistant/model";
 import { requireActor } from "@/lib/auth/session";
 import { createCategory, deleteCategory, updateCategory } from "@/lib/content/categories";
 import {
@@ -222,5 +224,27 @@ export async function removeKey(name: string): Promise<Result> {
     await clearSecret(await requireActor(), name);
     refreshPublicSite();
     return "Removed.";
+  });
+}
+
+/** Sends one tiny message to the chosen AI service, to check the settings and key. */
+export async function testAssistant(): Promise<Result> {
+  return attempt(async () => {
+    const actor = await requireActor();
+    await requireCan(actor, "settings.manage");
+    const assistant = await getAssistantModel();
+    if (!assistant.ready) throw new ContentError(assistant.problem);
+    try {
+      const { text } = await generateText({
+        model: assistant.model,
+        prompt: "Reply with the single word: ready",
+        maxOutputTokens: 200,
+        abortSignal: AbortSignal.timeout(30_000),
+      });
+      return `It works. ${assistant.label} answered: "${text.trim().slice(0, 80)}"`;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message.slice(0, 200) : "unknown error";
+      throw new ContentError(`The service did not answer as expected. It said: ${reason}`);
+    }
   });
 }

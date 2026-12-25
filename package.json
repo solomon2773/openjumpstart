@@ -19,6 +19,14 @@
     "db:migrate": "node scripts/migrate.mjs"
   },
   "dependencies": {
+    "@ai-sdk/amazon-bedrock": "5.0.172",
+    "@ai-sdk/anthropic": "4.0.128",
+    "@ai-sdk/azure": "4.0.152",
+    "@ai-sdk/google": "4.0.149",
+    "@ai-sdk/mcp": "2.0.122",
+    "@ai-sdk/openai": "4.0.144",
+    "@ai-sdk/openai-compatible": "3.0.112",
+    "@ai-sdk/react": "4.0.216",
     "@aws-sdk/client-s3": "3.1197.0",
     "@better-auth/cimd": "1.7.32",
     "@better-auth/mcp": "1.7.32",
@@ -31,6 +39,7 @@
     "@fontsource-variable/playfair-display": "5.3.1",
     "@fontsource-variable/source-sans-3": "5.3.2",
     "@modelcontextprotocol/server": "2.6.0",
+    "ai": "7.1.20",
     "better-auth": "1.7.32",
     "drizzle-orm": "0.45.4",
     "marked": "18.4.4",

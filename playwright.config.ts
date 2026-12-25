@@ -16,6 +16,8 @@ const baseURL = `http://localhost:${port}`;
 export const E2E_SETUP_TOKEN = "e2e-setup-code-not-a-real-secret";
 export const E2E_FAKE_STRIPE = "http://127.0.0.1:4010";
 export const E2E_FAKE_PAYPAL = "http://127.0.0.1:4011";
+/** A stand-in AI service for the built-in chat tests. */
+export const E2E_FAKE_AI = "http://127.0.0.1:4012";
 /** Uploaded test pictures go to a throwaway folder, emptied before each run. */
 export const E2E_MEDIA_DIR = path.join(os.tmpdir(), "openjumpstart-e2e-media");
 

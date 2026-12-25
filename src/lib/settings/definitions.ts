@@ -151,6 +151,58 @@ export const SETTINGS = {
       },
     ],
   },
+  assistant: {
+    key: "assistant",
+    label: "Built-in chat",
+    description:
+      "Which AI service answers in the built-in chat. You bring your own account with the service; the site talks to it directly.",
+    action: "settings.manage",
+    chat: false,
+    fields: [
+      {
+        kind: "select",
+        key: "provider",
+        label: "AI service",
+        options: [
+          { value: "none", label: "None: the built-in chat is off" },
+          { value: "openai", label: "OpenAI" },
+          { value: "anthropic", label: "Anthropic (Claude)" },
+          { value: "google", label: "Google (Gemini)" },
+          { value: "bedrock", label: "Amazon Bedrock" },
+          { value: "azure", label: "Microsoft Azure OpenAI" },
+          { value: "nvidia", label: "NVIDIA (free for testing only)" },
+          { value: "compatible", label: "Another service that works like OpenAI" },
+        ],
+      },
+      {
+        kind: "text",
+        key: "model",
+        label: "Model name",
+        help: "Copy it from the service's own list of models, for example claude-sonnet-5-6 for Anthropic. For Azure, use your deployment name. The model must support tool calling.",
+        max: 200,
+      },
+      {
+        kind: "url",
+        key: "baseUrl",
+        label: "Service address",
+        help: "Only for Azure (https://your-resource.openai.azure.com/openai) and for another service (for example https://api.example.com/v1). Leave empty otherwise.",
+      },
+      {
+        kind: "text",
+        key: "region",
+        label: "Amazon region",
+        help: "Only for Amazon Bedrock, for example us-east-1.",
+        max: 40,
+      },
+      {
+        kind: "text",
+        key: "accessKeyId",
+        label: "Amazon access key ID",
+        help: "Only for Amazon Bedrock, and only if the server has no role of its own. The secret part goes in the key box below.",
+        max: 200,
+      },
+    ],
+  },
 } as const satisfies Record<string, SettingsDefinition>;
 
 export type SettingsKey = keyof typeof SETTINGS;
@@ -193,7 +245,20 @@ export type DonationSettings = {
   thanks: string;
   taxNote: string;
 };
-export type SettingsValues = { site: SiteDetails; menus: Menus; theme: Theme; donations: DonationSettings };
+export type AssistantSettings = {
+  provider: "none" | "openai" | "anthropic" | "google" | "bedrock" | "azure" | "nvidia" | "compatible";
+  model: string;
+  baseUrl: string;
+  region: string;
+  accessKeyId: string;
+};
+export type SettingsValues = {
+  site: SiteDetails;
+  menus: Menus;
+  theme: Theme;
+  donations: DonationSettings;
+  assistant: AssistantSettings;
+};
 
 const FIRST_VALUES: Record<SettingsKey, Record<string, unknown>> = {
   site: { name: "Our organization" },
@@ -207,6 +272,7 @@ const FIRST_VALUES: Record<SettingsKey, Record<string, unknown>> = {
     allowMonthly: true,
     paypalMode: "live",
   },
+  assistant: { provider: "none" },
 };
 
 /** Fills in anything missing, so a new site works before it is set up. */

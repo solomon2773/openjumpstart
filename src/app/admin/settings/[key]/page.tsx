@@ -5,7 +5,7 @@ import { KeysPanel } from "@/components/admin/keys";
 import { SettingsEditor } from "@/components/admin/settings-editor";
 import { NoAccess } from "@/components/no-access";
 import { Card, PageHeading } from "@/components/ui";
-import { rollbackSiteSettings } from "@/app/admin/content/actions";
+import { rollbackSiteSettings, testAssistant } from "@/app/admin/content/actions";
 import { requireUser, userCan } from "@/lib/auth/session";
 import { getEnv } from "@/lib/env";
 import { secretStatuses } from "@/lib/secrets";
@@ -34,6 +34,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ key: 
       <PageHeading title={definition.label} lead={`${definition.description} Changes here are live as soon as they are saved.`} />
       <SettingsEditor key={key} settingsKey={key} stamp={current ?? 0} initial={value} />
       {key === "donations" ? <PaymentKeys /> : null}
+      {key === "assistant" ? <AssistantKeys /> : null}
       {versions.length > 1 ? (
         <div className="flex flex-col gap-3">
           <h2 className="font-display text-xl font-bold">Earlier versions</h2>
@@ -86,6 +87,32 @@ async function PaymentKeys() {
         Refunds are made in your Stripe or PayPal dashboard. A Stripe refund is marked on the
         donation record here automatically.
       </p>
+    </>
+  );
+}
+
+/** Where the key for the AI service is entered, and where the setup can be tried. */
+async function AssistantKeys() {
+  const statuses = await secretStatuses(["ai_api_key", "ai_secret_access_key"]);
+  return (
+    <>
+      <KeysPanel
+        title="Key for the AI service"
+        intro="Create a key in your account with the AI service and enter it here. It is stored encrypted and never shown again. The service bills you for what the chat uses."
+        statuses={statuses}
+        help={{
+          ai_api_key: "Needed for every service except Amazon Bedrock on a server with its own role.",
+          ai_secret_access_key: "Only for Amazon Bedrock, together with the access key ID above.",
+        }}
+      />
+      <Card className="flex flex-col gap-3 p-6">
+        <h2 className="font-display text-xl font-bold">Try it</h2>
+        <p className="text-body">
+          After saving the settings and the key, send one short test message to the service. NVIDIA&apos;s free access
+          is for trying things out, not for a live site.
+        </p>
+        <ActionButton action={testAssistant} label="Send a test message" />
+      </Card>
     </>
   );
 }

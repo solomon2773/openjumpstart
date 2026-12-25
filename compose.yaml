@@ -1,0 +1,45 @@
+# Runs the site and its database on one machine with Docker.
+#
+#   cp .env.example .env     then fill in the values
+#   docker compose up -d --build
+#
+# The site listens on port 3000. Put a reverse proxy that handles HTTPS
+# (for example Caddy, nginx or Traefik) in front of it for a live site.
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SITE_URL: ${SITE_URL:?Set SITE_URL in .env}
+      DATABASE_URL: postgres://openjumpstart:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/openjumpstart
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+
+  db:
+    image: postgres:19
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: openjumpstart
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: openjumpstart
+    volumes:
+      # PostgreSQL 18 and newer keep their data under /var/lib/postgresql.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openjumpstart -d openjumpstart"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db-data:

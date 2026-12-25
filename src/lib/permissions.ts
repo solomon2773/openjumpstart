@@ -87,6 +87,12 @@ export const ACTIONS = {
     defaultMinimum: "publisher",
     floor: "contributor",
   },
+  "content.delete": {
+    label: "Move content to the trash, and take it back out",
+    area: "Content",
+    defaultMinimum: "publisher",
+    floor: "editor",
+  },
   "media.upload": {
     label: "Upload images and files",
     area: "Content",
@@ -94,7 +100,7 @@ export const ACTIONS = {
     floor: "contributor",
   },
   "design.edit": {
-    label: "Change the design and theme",
+    label: "Change the design, menus and site details",
     area: "Site",
     defaultMinimum: "admin",
     floor: "publisher",

@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { signInWithProvider } from "@/app/(auth)/actions";
 import type { SocialProvider } from "@/lib/env";
+import { OAuthQueryField } from "@/components/oauth-query-field";
 import { Button, Card } from "@/components/ui";
 
 /** The centered card used by the sign-in, setup and invitation pages. */
@@ -45,6 +46,7 @@ export function ProviderButtons({ providers }: { providers: SocialProvider[] }) 
       {providers.map((provider) => (
         <form key={provider} action={signInWithProvider}>
           <input type="hidden" name="provider" value={provider} />
+          <OAuthQueryField />
           <Button type="submit" variant="outline" className="w-full">
             Continue with {PROVIDER_NAMES[provider]}
           </Button>

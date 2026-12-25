@@ -4,7 +4,10 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getMinimumOverrides } from "@/lib/permission-settings";
 import { type Action, type Level, can, isLevel } from "@/lib/permissions";
+import { type Actor, NotAllowedError } from "@/lib/actor";
 import { getAuth } from "./index";
+
+export { NotAllowedError };
 
 export type CurrentUser = {
   id: string;
@@ -47,12 +50,6 @@ export async function userCan(user: CurrentUser, action: Action): Promise<boolea
   return can(user.role, action, await getMinimumOverrides());
 }
 
-export class NotAllowedError extends Error {
-  constructor() {
-    super("You do not have permission to do that.");
-  }
-}
-
 /**
  * For server actions: returns the signed-in person, or throws when nobody
  * is signed in or their level is too low. Every action that changes data
@@ -62,4 +59,16 @@ export async function authorize(action: Action): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user || !(await userCan(user, action))) throw new NotAllowedError();
   return user;
+}
+
+/** The signed-in person as an actor for the admin screen. */
+export function adminActor(user: CurrentUser): Actor {
+  return { id: user.id, email: user.email, role: user.role, channel: "admin" };
+}
+
+/** For server actions that call a service: who is signed in, or an error. */
+export async function requireActor(): Promise<Actor> {
+  const user = await getCurrentUser();
+  if (!user) throw new NotAllowedError();
+  return adminActor(user);
 }

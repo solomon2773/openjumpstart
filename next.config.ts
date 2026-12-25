@@ -12,7 +12,17 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
-  partialPrefetching: true,
+  // Left off on purpose. With it on, the first visit to a new address gets
+  // a placeholder with status 200 even when the page does not exist. Off,
+  // the first visit waits for the real page, so the status is always right
+  // (200, 308 or 404), which search engines rely on.
+  partialPrefetching: false,
+  experimental: {
+    // Keep rendered pages in memory only. A restart then always starts
+    // from what is in the database, and the app can run on a read-only
+    // disk, which some cloud hosts require.
+    isrFlushToDisk: false,
+  },
   // One self-contained folder for Docker and the cloud install templates.
   output: "standalone",
   outputFileTracingIncludes: {

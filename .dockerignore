@@ -14,3 +14,6 @@ Dockerfile
 compose.yaml
 README.md
 data
+deploy
+docs
+compose.https.yaml

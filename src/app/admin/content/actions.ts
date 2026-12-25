@@ -25,6 +25,7 @@ import { CONTENT_DEFINITIONS, ContentError, isContentType } from "@/lib/content/
 import { removeSubscriber } from "@/lib/audience/service";
 import { discardImport, publishImport, startImport, verifyImport } from "@/lib/import/service";
 import { describePicture, removePicture } from "@/lib/media/service";
+import { addSampleSite } from "@/lib/sample";
 import { clearSecret, isSecretName, saveSecret } from "@/lib/secrets";
 import { isSettingsKey } from "@/lib/settings/definitions";
 import { rollbackSettings, saveSettings } from "@/lib/settings/service";
@@ -293,4 +294,17 @@ export async function discardSiteCopy(id: string): Promise<Result> {
     const count = await discardImport(await requireActor(), id);
     return `Moved ${count} ${count === 1 ? "draft" : "drafts"} to the trash.`;
   });
+}
+
+/** Adds the sample site: a home page, an About page and one of everything else. */
+export async function startWithSample(): Promise<Result> {
+  let added = 0;
+  const result = await attempt(async () => {
+    added = await addSampleSite(await requireActor());
+    return "Added.";
+  });
+  // The dashboard no longer offers the sample once it is added, so the
+  // confirmation is shown by the dashboard itself.
+  if (result.ok) redirect(`/admin?sample=${added}`);
+  return result;
 }

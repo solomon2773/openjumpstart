@@ -1,3 +1,5 @@
+import os from "node:os";
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 /**
@@ -12,6 +14,14 @@ const port = Number(process.env.E2E_PORT ?? 3000);
 const baseURL = `http://localhost:${port}`;
 
 export const E2E_SETUP_TOKEN = "e2e-setup-code-not-a-real-secret";
+export const E2E_FAKE_STRIPE = "http://127.0.0.1:4010";
+export const E2E_FAKE_PAYPAL = "http://127.0.0.1:4011";
+/** A stand-in for the search engines' IndexNow address. */
+export const E2E_FAKE_INDEXNOW = "http://127.0.0.1:4013";
+/** A stand-in AI service for the built-in chat tests. */
+export const E2E_FAKE_AI = "http://127.0.0.1:4012";
+/** Uploaded test pictures go to a throwaway folder, emptied before each run. */
+export const E2E_MEDIA_DIR = path.join(os.tmpdir(), "openjumpstart-e2e-media");
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -48,6 +58,11 @@ export default defineConfig({
       // Fixed values for tests only. Real sites set their own secrets.
       AUTH_SECRET: "e2e-only-secret-e2e-only-secret-e2e-only",
       SETUP_TOKEN: E2E_SETUP_TOKEN,
+      MEDIA_DIR: E2E_MEDIA_DIR,
+      // Stand-ins for Stripe and PayPal, started by the donation tests.
+      STRIPE_API_BASE: E2E_FAKE_STRIPE,
+      PAYPAL_API_BASE: E2E_FAKE_PAYPAL,
+      INDEXNOW_ENDPOINT: `${E2E_FAKE_INDEXNOW}/indexnow`,
     },
   },
 });

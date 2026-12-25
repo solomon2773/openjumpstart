@@ -25,6 +25,7 @@ export type Field =
   | (Base & { kind: "markdown"; max?: number })
   | (Base & { kind: "url" })
   | (Base & { kind: "image" })
+  | (Base & { kind: "color" })
   | (Base & { kind: "select"; options: { value: string; label: string }[] })
   | (Base & { kind: "number"; min?: number; max?: number })
   | (Base & { kind: "boolean" })
@@ -91,6 +92,11 @@ function fieldSchema(field: Field, strict: boolean): z.ZodType {
         })
         .default({ src: "", alt: "" });
     }
+    case "color":
+      return z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/, `${field.label} must be a color such as #c8254b.`)
+        .default("#000000");
     case "select": {
       const values = field.options.map((option) => option.value);
       return z
@@ -148,6 +154,8 @@ export function describeFields(fields: Field[], indent = ""): string {
       switch (field.kind) {
         case "image":
           return line('image: {"src": "...", "alt": "..."}');
+        case "color":
+          return line('color such as "#c8254b"');
         case "select":
           return line(`one of ${field.options.map((o) => `"${o.value}"`).join(", ")}`);
         case "list":

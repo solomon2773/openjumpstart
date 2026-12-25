@@ -3,7 +3,9 @@
  * admin form and the chat tools are built from the same description.
  */
 import { type Field, buildSchema } from "@/lib/content/fields";
+import { CURRENCIES } from "@/lib/donations/rules";
 import type { Action } from "@/lib/permissions";
+import { CORNERS, DEFAULT_THEME, FONTS, type Theme } from "@/lib/theme";
 
 export type SettingsDefinition = {
   key: string;
@@ -68,6 +70,203 @@ export const SETTINGS = {
       { kind: "list", key: "footer", label: "Footer menu", itemLabel: "Link", max: 16, fields: link },
     ],
   },
+  theme: {
+    key: "theme",
+    label: "Design",
+    description: "The colors, fonts and corner rounding of the public site.",
+    action: "design.edit",
+    chat: true,
+    fields: [
+      {
+        kind: "color",
+        key: "accent",
+        label: "Accent color",
+        help: "Used for buttons, links and labels. Often the main color of the logo.",
+      },
+      { kind: "color", key: "dark", label: "Dark color", help: "Used for text and the footer." },
+      { kind: "color", key: "tint", label: "Background tint", help: "A very light color behind every other band of a page." },
+      { kind: "select", key: "headingFont", label: "Heading font", options: FONTS.map(({ value, label }) => ({ value, label })) },
+      { kind: "select", key: "bodyFont", label: "Text font", options: FONTS.map(({ value, label }) => ({ value, label })) },
+      { kind: "select", key: "corners", label: "Corners", options: CORNERS.map(({ value, label }) => ({ value, label })) },
+    ],
+  },
+  donations: {
+    key: "donations",
+    label: "Donation settings",
+    description: "How the site takes donations, and the words on the donation page.",
+    action: "settings.manage",
+    // Where money goes is changed in the admin screen only, never by chat.
+    chat: false,
+    fields: [
+      {
+        kind: "select",
+        key: "mode",
+        label: "How donations work",
+        options: [
+          { value: "off", label: "Off: no donation page" },
+          { value: "link", label: "Open a payment link I already have" },
+          { value: "form", label: "Donation form on this site, paid on Stripe or PayPal" },
+        ],
+      },
+      {
+        kind: "url",
+        key: "link",
+        label: "Payment link",
+        help: "For the payment link choice. For example a Stripe payment link, starting with https://.",
+      },
+      { kind: "text", key: "heading", label: "Heading of the donation page", max: 120 },
+      { kind: "longtext", key: "text", label: "Text under the heading", max: 600 },
+      { kind: "select", key: "currency", label: "Currency", options: [...CURRENCIES] },
+      {
+        kind: "list",
+        key: "amounts",
+        label: "Suggested amounts",
+        itemLabel: "Amount",
+        max: 6,
+        fields: [{ kind: "number", key: "amount", label: "Amount", min: 1, max: 100_000, required: true }],
+      },
+      { kind: "boolean", key: "allowCustom", label: "Let donors type their own amount" },
+      { kind: "boolean", key: "allowMonthly", label: "Offer monthly donations (card payments only)" },
+      {
+        kind: "select",
+        key: "paypalMode",
+        label: "PayPal account type",
+        options: [
+          { value: "live", label: "Live: real payments" },
+          { value: "sandbox", label: "Sandbox: test payments only" },
+        ],
+      },
+      {
+        kind: "longtext",
+        key: "thanks",
+        label: "Thank-you message after a donation",
+        max: 600,
+      },
+      {
+        kind: "text",
+        key: "taxNote",
+        label: "Tax note under the form",
+        help: "For example: Donations are tax-deductible in the US. EIN 12-3456789.",
+        max: 300,
+      },
+    ],
+  },
+  assistant: {
+    key: "assistant",
+    label: "Built-in chat",
+    description:
+      "Which AI service answers in the built-in chat. You bring your own account with the service; the site talks to it directly.",
+    action: "settings.manage",
+    chat: false,
+    fields: [
+      {
+        kind: "select",
+        key: "provider",
+        label: "AI service",
+        options: [
+          { value: "none", label: "None: the built-in chat is off" },
+          { value: "openai", label: "OpenAI" },
+          { value: "anthropic", label: "Anthropic (Claude)" },
+          { value: "google", label: "Google (Gemini)" },
+          { value: "bedrock", label: "Amazon Bedrock" },
+          { value: "azure", label: "Microsoft Azure OpenAI" },
+          { value: "nvidia", label: "NVIDIA (free for testing only)" },
+          { value: "compatible", label: "Another service that works like OpenAI" },
+        ],
+      },
+      {
+        kind: "text",
+        key: "model",
+        label: "Model name",
+        help: "Copy it from the service's own list of models, for example claude-sonnet-5-6 for Anthropic. For Azure, use your deployment name. The model must support tool calling.",
+        max: 200,
+      },
+      {
+        kind: "url",
+        key: "baseUrl",
+        label: "Service address",
+        help: "Only for Azure (https://your-resource.openai.azure.com/openai) and for another service (for example https://api.example.com/v1). Leave empty otherwise.",
+      },
+      {
+        kind: "text",
+        key: "region",
+        label: "Amazon region",
+        help: "Only for Amazon Bedrock, for example us-east-1.",
+        max: 40,
+      },
+      {
+        kind: "text",
+        key: "accessKeyId",
+        label: "Amazon access key ID",
+        help: "Only for Amazon Bedrock, and only if the server has no role of its own. The secret part goes in the key box below.",
+        max: 200,
+      },
+    ],
+  },
+  search: {
+    key: "search",
+    label: "Search engines and AI",
+    description: "How search engines and AI assistants may read the site.",
+    action: "design.edit",
+    chat: true,
+    fields: [
+      {
+        kind: "boolean",
+        key: "visible",
+        label: "Let search engines list this site",
+        help: "Turn this off while a site is being built. Turned off, every page asks not to be listed.",
+      },
+      {
+        kind: "select",
+        key: "aiSearch",
+        label: "AI search and assistants",
+        help: "Services such as ChatGPT, Claude and Perplexity reading a page to answer someone, usually with a link back.",
+        options: [
+          { value: "allow", label: "Allowed" },
+          { value: "block", label: "Blocked" },
+        ],
+      },
+      {
+        kind: "select",
+        key: "aiTraining",
+        label: "AI training",
+        help: "Crawlers that collect text to train future AI models.",
+        options: [
+          { value: "allow", label: "Allowed" },
+          { value: "block", label: "Blocked" },
+        ],
+      },
+      {
+        kind: "boolean",
+        key: "indexNow",
+        label: "Tell search engines at once when something is published",
+        help: "Uses IndexNow, which Bing and several other search engines listen to.",
+      },
+      {
+        kind: "select",
+        key: "kind",
+        label: "Kind of organization",
+        options: [
+          { value: "NGO", label: "Nonprofit organization" },
+          { value: "Organization", label: "Other organization" },
+        ],
+      },
+      {
+        kind: "text",
+        key: "googleVerification",
+        label: "Google Search Console code",
+        help: "The code from the HTML tag method, only the part inside content=\"...\".",
+        max: 200,
+      },
+      {
+        kind: "text",
+        key: "bingVerification",
+        label: "Bing Webmaster Tools code",
+        help: "The code from the meta tag method.",
+        max: 200,
+      },
+    ],
+  },
 } as const satisfies Record<string, SettingsDefinition>;
 
 export type SettingsKey = keyof typeof SETTINGS;
@@ -97,11 +296,58 @@ export type Menus = {
   buttonHref: string;
   footer: LinkItem[];
 };
-export type SettingsValues = { site: SiteDetails; menus: Menus };
+export type DonationSettings = {
+  mode: "off" | "link" | "form";
+  link: string;
+  heading: string;
+  text: string;
+  currency: string;
+  amounts: { amount: number }[];
+  allowCustom: boolean;
+  allowMonthly: boolean;
+  paypalMode: "live" | "sandbox";
+  thanks: string;
+  taxNote: string;
+};
+export type AssistantSettings = {
+  provider: "none" | "openai" | "anthropic" | "google" | "bedrock" | "azure" | "nvidia" | "compatible";
+  model: string;
+  baseUrl: string;
+  region: string;
+  accessKeyId: string;
+};
+export type SearchSettings = {
+  visible: boolean;
+  aiSearch: "allow" | "block";
+  aiTraining: "allow" | "block";
+  indexNow: boolean;
+  kind: "NGO" | "Organization";
+  googleVerification: string;
+  bingVerification: string;
+};
+export type SettingsValues = {
+  search: SearchSettings;
+  site: SiteDetails;
+  menus: Menus;
+  theme: Theme;
+  donations: DonationSettings;
+  assistant: AssistantSettings;
+};
 
 const FIRST_VALUES: Record<SettingsKey, Record<string, unknown>> = {
   site: { name: "Our organization" },
   menus: {},
+  theme: { ...DEFAULT_THEME },
+  donations: {
+    mode: "off",
+    currency: "usd",
+    amounts: [{ amount: 25 }, { amount: 50 }, { amount: 100 }, { amount: 250 }],
+    allowCustom: true,
+    allowMonthly: true,
+    paypalMode: "live",
+  },
+  assistant: { provider: "none" },
+  search: { visible: true, aiSearch: "allow", aiTraining: "allow", indexNow: false, kind: "NGO" },
 };
 
 /** Fills in anything missing, so a new site works before it is set up. */

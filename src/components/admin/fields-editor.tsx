@@ -5,6 +5,7 @@ import { useId } from "react";
 import type { Field } from "@/lib/content/fields";
 import { emptyValues } from "@/lib/content/fields";
 import { Button, cx } from "@/components/ui";
+import { PictureChooser } from "./media";
 
 /**
  * Builds a form from a list of fields. Used for page sections, for every
@@ -198,6 +199,16 @@ function FieldInput({
                 placeholder="/media/… or https://…"
                 className={inputClass}
               />
+              <div className="flex flex-wrap gap-2">
+                <PictureChooser
+                  onPick={(picked) => onChange({ src: picked.src, alt: image.alt || picked.alt })}
+                />
+                {image.src ? (
+                  <Button type="button" small variant="outline" onClick={() => onChange({ src: "", alt: "" })}>
+                    Take the picture off
+                  </Button>
+                ) : null}
+              </div>
               <label htmlFor={altId} className="text-sm text-muted">
                 Description for people who cannot see it
               </label>
@@ -211,6 +222,30 @@ function FieldInput({
             </div>
           </div>
         </fieldset>
+      );
+    }
+    case "color": {
+      const color = /^#[0-9a-fA-F]{6}$/.test(str) ? str : "#000000";
+      return (
+        <Labelled id={id} field={field}>
+          <div className="flex items-center gap-3">
+            <input
+              type="color"
+              aria-label={`${field.label}, color picker`}
+              value={color}
+              onChange={(e) => onChange(e.target.value)}
+              className="size-12 shrink-0 cursor-pointer rounded-control border-[1.5px] border-control-line bg-surface p-1"
+            />
+            <input
+              id={id}
+              type="text"
+              value={str}
+              onChange={(e) => onChange(e.target.value.trim())}
+              placeholder="#c8254b"
+              className={cx(inputClass, "max-w-40 font-mono")}
+            />
+          </div>
+        </Labelled>
       );
     }
     case "select":

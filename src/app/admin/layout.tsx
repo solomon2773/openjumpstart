@@ -22,20 +22,26 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 async function AdminFrame({ children }: { children: ReactNode }) {
   const user = await requireUser();
 
-  const [draft, publish, design, people, activity] = await Promise.all([
+  const [draft, publish, design, people, activity, donations, mailingList, settings, chat] = await Promise.all([
     userCan(user, "content.draft"),
     userCan(user, "content.publish"),
     userCan(user, "design.edit"),
     userCan(user, "users.manage"),
     userCan(user, "activity.view"),
+    userCan(user, "donations.view"),
+    userCan(user, "mailing_list.view"),
+    userCan(user, "settings.manage"),
+    userCan(user, "assistant.use"),
   ]);
   const items: NavItem[] = [{ href: "/admin", label: "Dashboard" }];
+  if (chat) items.push({ href: "/admin/chat", label: "Chat" });
   if (draft) {
     items.push(
       { href: "/admin/content/page", label: "Pages" },
       { href: "/admin/content/post", label: "Blog posts" },
     );
     if (publish) items.push({ href: "/admin/categories", label: "Blog categories" });
+    items.push({ href: "/admin/media", label: "Pictures" });
     items.push(
       { href: "/admin/content/event", label: "Events" },
       { href: "/admin/content/program", label: "Programs" },
@@ -45,10 +51,20 @@ async function AdminFrame({ children }: { children: ReactNode }) {
   }
   if (design) {
     items.push(
+      { href: "/admin/settings/theme", label: "Design" },
       { href: "/admin/settings/menus", label: "Menus" },
       { href: "/admin/settings/site", label: "Site details" },
+      { href: "/admin/settings/search", label: "Search engines and AI" },
     );
   }
+  if (donations) items.push({ href: "/admin/donations", label: "Donations" });
+  if (settings) {
+    items.push(
+      { href: "/admin/settings/donations", label: "Donation settings" },
+      { href: "/admin/settings/assistant", label: "Built-in chat" },
+    );
+  }
+  if (mailingList) items.push({ href: "/admin/subscribers", label: "Mailing list" });
   items.push({ href: "/admin/connect", label: "Connect an assistant" });
   if (people) items.push({ href: "/admin/users", label: "People" });
   items.push({ href: "/admin/permissions", label: "Permission levels" });

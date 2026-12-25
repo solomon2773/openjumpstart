@@ -57,6 +57,16 @@ export function refreshPublicSite(): void {
   }
 }
 
+/** Tells search engines that an item's page changed, when the site has that turned on. */
+function announce(item: { type: ContentType; slug: string }, ...also: string[]): void {
+  const path = publicPath(item.type, item.slug);
+  const paths = [...(path === null ? [] : [path]), ...also];
+  if (paths.length === 0) return;
+  void import("@/lib/seo/indexnow")
+    .then(({ announceChanges }) => announceChanges(paths))
+    .catch(() => undefined);
+}
+
 const newSectionId = () => randomUUID().slice(0, 8);
 
 function asItem(row: typeof items.$inferSelect): ContentItem {
@@ -270,7 +280,10 @@ export async function changeSlug(actor: Actor, id: string, typed: string): Promi
     summary: `Changed the address of the ${label(item)} from "/${current.slug}" to "/${slug}".`,
     details: { id, from: current.slug, to: slug },
   });
-  if (current.published) refreshPublicSite();
+  if (current.published) {
+    refreshPublicSite();
+    announce(item);
+  }
   return item;
 }
 
@@ -359,6 +372,7 @@ export async function publishItem(
     details: { id, version: version.number },
   });
   refreshPublicSite();
+  announce(item);
   return { item, versionNumber: version.number };
 }
 
@@ -450,6 +464,7 @@ export async function unpublishItem(actor: Actor, id: string): Promise<ContentIt
     details: { id },
   });
   refreshPublicSite();
+  announce(item);
   return item;
 }
 
@@ -509,6 +524,7 @@ export async function rollbackItem(
     details: { id, restored: versionNumber, version: result.version.number },
   });
   refreshPublicSite();
+  announce(result.item);
   return { item: result.item, versionNumber: result.version.number };
 }
 

@@ -1,3 +1,5 @@
+import { rm } from "node:fs/promises";
+import { E2E_MEDIA_DIR } from "../../playwright.config";
 import pg from "pg";
 
 /**
@@ -23,9 +25,10 @@ export default async function globalSetup() {
     await client.query(
       `truncate table users, invitations, permission_settings, activity_log, rate_limits,
          verifications, content_items, categories, redirects, site_settings,
-         site_settings_versions, oauth_clients, jwks cascade`,
+         site_settings_versions, oauth_clients, jwks, media, subscribers, secrets, donations cascade`,
     );
   } finally {
     await client.end();
   }
+  await rm(E2E_MEDIA_DIR, { recursive: true, force: true });
 }

@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { NotAllowedError } from "@/lib/actor";
+import { generateText } from "ai";
+import { NotAllowedError, requireCan } from "@/lib/actor";
+import { getAssistantModel } from "@/lib/assistant/model";
 import { requireActor } from "@/lib/auth/session";
 import { createCategory, deleteCategory, updateCategory } from "@/lib/content/categories";
 import {
@@ -11,6 +13,7 @@ import {
   deleteForever,
   duplicateItem,
   publishItem,
+  refreshPublicSite,
   restoreItem,
   rollbackItem,
   schedulePublish,
@@ -19,6 +22,9 @@ import {
   updateDraft,
 } from "@/lib/content/service";
 import { CONTENT_DEFINITIONS, ContentError, isContentType } from "@/lib/content/types";
+import { removeSubscriber } from "@/lib/audience/service";
+import { describePicture, removePicture } from "@/lib/media/service";
+import { clearSecret, isSecretName, saveSecret } from "@/lib/secrets";
 import { isSettingsKey } from "@/lib/settings/definitions";
 import { rollbackSettings, saveSettings } from "@/lib/settings/service";
 
@@ -178,5 +184,67 @@ export async function removeCategory(slug: string): Promise<Result> {
   return attempt(async () => {
     await deleteCategory(await requireActor(), slug);
     return "Category deleted. Its posts are kept.";
+  });
+}
+
+export async function describeMedia(id: string, alt: string): Promise<Result> {
+  return attempt(async () => {
+    await describePicture(await requireActor(), id, alt);
+    return "Saved.";
+  });
+}
+
+export async function removeMedia(id: string): Promise<Result> {
+  return attempt(async () => {
+    await removePicture(await requireActor(), id);
+    return "Removed.";
+  });
+}
+
+export async function removeFromMailingList(id: string): Promise<Result> {
+  return attempt(async () => {
+    await removeSubscriber(await requireActor(), id);
+    return "Removed.";
+  });
+}
+
+/** Saves a key for an outside service. It is stored encrypted and never shown again. */
+export async function saveKey(name: string, _previous: Result | undefined, formData: FormData): Promise<Result> {
+  return attempt(async () => {
+    if (!isSecretName(name)) throw new ContentError("Unknown key.");
+    await saveSecret(await requireActor(), name, String(formData.get("value") ?? ""));
+    refreshPublicSite();
+    return "Saved. The key is stored encrypted and will not be shown again.";
+  });
+}
+
+export async function removeKey(name: string): Promise<Result> {
+  return attempt(async () => {
+    if (!isSecretName(name)) throw new ContentError("Unknown key.");
+    await clearSecret(await requireActor(), name);
+    refreshPublicSite();
+    return "Removed.";
+  });
+}
+
+/** Sends one tiny message to the chosen AI service, to check the settings and key. */
+export async function testAssistant(): Promise<Result> {
+  return attempt(async () => {
+    const actor = await requireActor();
+    await requireCan(actor, "settings.manage");
+    const assistant = await getAssistantModel();
+    if (!assistant.ready) throw new ContentError(assistant.problem);
+    try {
+      const { text } = await generateText({
+        model: assistant.model,
+        prompt: "Reply with the single word: ready",
+        maxOutputTokens: 200,
+        abortSignal: AbortSignal.timeout(30_000),
+      });
+      return `It works. ${assistant.label} answered: "${text.trim().slice(0, 80)}"`;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message.slice(0, 200) : "unknown error";
+      throw new ContentError(`The service did not answer as expected. It said: ${reason}`);
+    }
   });
 }

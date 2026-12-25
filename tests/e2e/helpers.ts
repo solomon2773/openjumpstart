@@ -37,3 +37,8 @@ export async function createDraft(page: Page, list: string, title: string) {
 export async function expectNotice(page: Page, text: string | RegExp) {
   await expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
 }
+
+/** A message saying something was refused or went wrong. */
+export async function expectProblem(page: Page, text: string | RegExp) {
+  await expect(page.getByRole("alert").filter({ hasText: text })).toBeVisible();
+}

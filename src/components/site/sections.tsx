@@ -1,4 +1,5 @@
-/* eslint-disable @next/next/no-img-element */
+ 
+import { Picture } from "./picture";
 import type { ReactNode } from "react";
 import type { ImageValue } from "@/lib/content/fields";
 import {
@@ -29,11 +30,6 @@ const image = (value: unknown): ImageValue => {
 const list = (value: unknown) => (Array.isArray(value) ? (value as Props[]) : []);
 const count = (value: unknown, fallback: number) =>
   typeof value === "number" && value > 0 ? Math.floor(value) : fallback;
-
-function Picture({ value, className }: { value: ImageValue; className?: string }) {
-  if (!value.src) return null;
-  return <img src={value.src} alt={value.alt} loading="lazy" className={className} />;
-}
 
 function Hero({ props }: { props: Props }) {
   const picture = image(props.image);
@@ -68,9 +64,9 @@ function Hero({ props }: { props: Props }) {
         </div>
         {centered ? null : (
           <div className="min-w-0 flex-[1_1_400px]">
-            <img
-              src={picture.src}
-              alt={picture.alt}
+            <Picture
+              value={picture}
+              eager
               className="block h-auto w-full rounded-card border border-line"
             />
           </div>

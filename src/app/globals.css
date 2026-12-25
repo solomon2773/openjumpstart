@@ -45,6 +45,13 @@
     font-family: var(--font-sans);
   }
 
+  /* The public site, wearing the theme chosen on the Design page. */
+  .site-theme {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
   :focus-visible {
     outline: 3px solid var(--color-ink);
     outline-offset: 2px;

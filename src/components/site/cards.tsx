@@ -1,4 +1,5 @@
-/* eslint-disable @next/next/no-img-element */
+ 
+import { Picture } from "./picture";
 import Link from "next/link";
 import type { ImageValue } from "@/lib/content/fields";
 import { type PublicItem, getPublicSettings } from "@/lib/content/public";
@@ -37,7 +38,11 @@ export function formatDateTime(iso: string): string {
 function CardPicture({ value }: { value: ImageValue }) {
   if (!value.src) return null;
   return (
-    <img src={value.src} alt={value.alt} loading="lazy" className="aspect-[3/2] w-full object-cover" />
+    <Picture
+      value={value}
+      sizes="(min-width: 1000px) 380px, (min-width: 640px) 50vw, 100vw"
+      className="aspect-[3/2] w-full object-cover"
+    />
   );
 }
 
@@ -124,12 +129,7 @@ export function TestimonialCard({
       {name ? (
         <figcaption className="mt-auto flex items-center gap-3">
           {photo.src ? (
-            <img
-              src={photo.src}
-              alt={photo.alt}
-              loading="lazy"
-              className="size-12 rounded-full object-cover"
-            />
+            <Picture value={photo} sizes="48px" className="size-12 rounded-full object-cover" />
           ) : null}
           <span>
             <span className="block font-semibold">{name}</span>

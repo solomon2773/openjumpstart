@@ -1,8 +1,9 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { getPublicSettings } from "@/lib/content/public";
 import type { LinkItem } from "@/lib/settings/definitions";
+import { themeVariables } from "@/lib/theme";
 
 /** A link that works for both pages on this site and other websites. */
 export function SmartLink({
@@ -41,9 +42,13 @@ function NavLinks({ items, className }: { items: LinkItem[]; className: string }
 
 /** The header and footer around every public page. */
 export async function SiteFrame({ children }: { children: ReactNode }) {
-  const [site, menus] = await Promise.all([getPublicSettings("site"), getPublicSettings("menus")]);
+  const [site, menus, theme] = await Promise.all([
+    getPublicSettings("site"),
+    getPublicSettings("menus"),
+    getPublicSettings("theme"),
+  ]);
   return (
-    <>
+    <div style={themeVariables(theme) as CSSProperties} className="site-theme flex flex-1 flex-col">
       <a
         href="#content"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-control focus:bg-ink focus:px-4 focus:py-2 focus:text-white"
@@ -123,6 +128,6 @@ export async function SiteFrame({ children }: { children: ReactNode }) {
           </p>
         </div>
       </footer>
-    </>
+    </div>
   );
 }

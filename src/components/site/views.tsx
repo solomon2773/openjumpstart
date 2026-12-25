@@ -1,4 +1,6 @@
-/* eslint-disable @next/next/no-img-element */
+ 
+import { GiveBox, ProjectProgress } from "./donate-page";
+import { Picture } from "./picture";
 import Link from "next/link";
 import type { ImageValue } from "@/lib/content/fields";
 import {
@@ -48,9 +50,10 @@ function TitleBand({
 function Cover({ value }: { value: ImageValue }) {
   if (!value.src) return null;
   return (
-    <img
-      src={value.src}
-      alt={value.alt}
+    <Picture
+      value={value}
+      eager
+      sizes="(min-width: 900px) 800px, 100vw"
       className="block h-auto w-full rounded-card border border-line"
     />
   );
@@ -132,38 +135,15 @@ function EventView({ data }: { data: ContentData }) {
 
 function ProjectView({ data, slug }: { data: ContentData; slug: string }) {
   const goal = typeof data.goal === "number" ? data.goal : 0;
-  const raised = typeof data.raisedElsewhere === "number" ? data.raisedElsewhere : 0;
-  const percent = goal > 0 ? Math.min(100, Math.round((raised / goal) * 100)) : 0;
-  const money = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  });
+  const raisedElsewhere = typeof data.raisedElsewhere === "number" ? data.raisedElsewhere : 0;
   return (
     <article>
       <TitleBand title={data.title} lead={data.description} eyebrow="Donation project" />
       <Article data={data}>
-        <div className="flex flex-col gap-4 rounded-card border border-line p-6">
-          {goal > 0 ? (
-            <>
-              <p className="font-medium">
-                {money.format(raised)} raised of {money.format(goal)}
-              </p>
-              <div
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={percent}
-                aria-label="Progress toward the goal"
-                className="h-3 overflow-hidden rounded-full bg-tint"
-              >
-                <div className="h-full bg-accent" style={{ width: `${percent}%` }} />
-              </div>
-            </>
-          ) : null}
-          <div>
-            <ButtonLink href={`/donate?project=${slug}`} label="Donate to this project" variant="accent" />
-          </div>
+        <div className="flex flex-col gap-6 rounded-card border border-line p-6">
+          <ProjectProgress slug={slug} goal={goal} raisedElsewhere={raisedElsewhere} />
+          <h2 className="font-display text-2xl font-bold">Give to this project</h2>
+          <GiveBox project={slug} />
         </div>
       </Article>
     </article>

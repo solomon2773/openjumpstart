@@ -99,6 +99,12 @@ export const ACTIONS = {
     defaultMinimum: "contributor",
     floor: "contributor",
   },
+  "assistant.use": {
+    label: "Use the built-in chat assistant",
+    area: "Content",
+    defaultMinimum: "contributor",
+    floor: "contributor",
+  },
   "design.edit": {
     label: "Change the design, menus and site details",
     area: "Site",

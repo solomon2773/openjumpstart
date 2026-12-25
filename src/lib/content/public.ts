@@ -130,3 +130,25 @@ export async function listPastEvents(): Promise<PublicItem[]> {
   const events = await listPublished("event");
   return events.filter((event) => endOf(event) < now).sort((a, b) => startOf(b) - startOf(a));
 }
+
+/** What the donation pages need: the settings, which payment services are ready, and progress. */
+export async function getDonationInfo(): Promise<{
+  settings: SettingsValues["donations"];
+  stripe: boolean;
+  paypal: boolean;
+  /** Received through the site per project slug, in cents. */
+  raised: Record<string, number>;
+}> {
+  "use cache";
+  cached();
+  const { raisedByProject, readyProviders } = await import("@/lib/donations/service");
+  const [settings, providers, raisedById, projects] = await Promise.all([
+    getPublicSettings("donations"),
+    readyProviders(),
+    raisedByProject(),
+    getDb().select({ id: items.id, slug: items.slug }).from(items).where(eq(items.type, "project")),
+  ]);
+  const raised: Record<string, number> = {};
+  for (const project of projects) raised[project.slug] = raisedById[project.id] ?? 0;
+  return { settings, ...providers, raised };
+}

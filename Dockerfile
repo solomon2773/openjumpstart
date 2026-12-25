@@ -21,10 +21,15 @@ WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
-    PORT=3000
+    PORT=3000 \
+    MEDIA_DIR=/app/data/media
 # .next/standalone holds the server, only the packages it needs, the
 # browser files and the database migrations.
 COPY --from=build --chown=node:node /app/.next/standalone ./
+# Uploaded pictures are kept here unless a storage bucket is set up. Mount a
+# volume on it so they survive upgrades.
+RUN mkdir -p /app/data/media && chown -R node:node /app/data
+VOLUME /app/data
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

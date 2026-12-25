@@ -14,6 +14,7 @@ export const RESERVED_FIRST_SEGMENTS = [
   "sign-in",
   "setup",
   "invite",
+  "consent",
   "preview",
   "media",
   "blog",
@@ -27,6 +28,8 @@ export const RESERVED_FIRST_SEGMENTS = [
   "sitemap.xml",
   "llms.txt",
   "feed.xml",
+  "indexnow-key.txt",
+  "index",
   "favicon.ico",
 ];
 
@@ -70,6 +73,9 @@ export function slugProblem(type: ContentType, slug: string): string | null {
   }
   if (!SEGMENT.test(slug)) return "Use lower-case letters, numbers and dashes in the address.";
   if (type === "post" && slug === "category") return 'A post cannot be called "category".';
+  if (type === "project" && (slug === "thanks" || slug === "paypal-return")) {
+    return `A donation project cannot be called "${slug}", which the site uses itself.`;
+  }
   return null;
 }
 

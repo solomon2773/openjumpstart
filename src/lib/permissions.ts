@@ -129,6 +129,12 @@ export const ACTIONS = {
     defaultMinimum: "admin",
     floor: "admin",
   },
+  "site.import": {
+    label: "Copy a website from its address",
+    area: "Site",
+    defaultMinimum: "admin",
+    floor: "admin",
+  },
   "activity.view": {
     label: "See the activity log",
     area: "People",

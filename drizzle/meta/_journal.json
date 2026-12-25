@@ -36,6 +36,13 @@
       "when": 1798176347200,
       "tag": "0004_audience_and_donations",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798178400305,
+      "tag": "0005_site_copy",
+      "breakpoints": true
     }
   ]
 }

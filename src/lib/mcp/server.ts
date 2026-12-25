@@ -36,6 +36,7 @@ import {
   describeContentType,
   describeSections,
 } from "@/lib/content/types";
+import { addPictureFromAddress } from "@/lib/import/service";
 import { getEnv } from "@/lib/env";
 import { ACTIONS, ACTION_KEYS, LEVEL_LABELS } from "@/lib/permissions";
 import { SETTINGS, isSettingsKey } from "@/lib/settings/definitions";
@@ -367,6 +368,17 @@ export function buildMcpServer(actor: Actor): McpServer {
     async ({ id, alt }) => {
       const item = await describePicture(actor, id, alt);
       return { id: item.id, src: item.src, alt: item.alt };
+    },
+  );
+
+  tool(
+    "add_picture_from_address",
+    "Add a picture from a web address",
+    "Copies one picture from a public https address into the picture library and returns its library address, ready to use in a picture field. Only use pictures the organization has the right to use.",
+    { url: z.string().max(2000), alt: z.string().max(300).optional() },
+    async ({ url, alt }) => {
+      const item = await addPictureFromAddress(actor, { url, alt });
+      return { id: item.id, src: item.src, alt: item.alt, width: item.width, height: item.height };
     },
   );
 

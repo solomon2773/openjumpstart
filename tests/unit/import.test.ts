@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { checkSourceUrl, isPublicAddress, pageKey, sameSite } from "@/lib/import/addresses";
-import { buildSections, placeFor, remapLinks, rewritePictures } from "@/lib/import/build";
-import { PageUnreadable, extractPage, extractSite, sitemapLinks } from "@/lib/import/extract";
+import { buildSections, hasPagesBeneath, placeFor, plainPath, remapLinks, rewritePictures, siteShape } from "@/lib/import/build";
+import { PageUnreadable, extractPage, extractSite, isGenericTitle, sitemapLinks } from "@/lib/import/extract";
 
 describe("which network addresses the copier may read", () => {
   it("accepts addresses on the public internet", () => {
@@ -312,5 +312,176 @@ describe("where a copied page goes", () => {
     expect(remapLinks(text, new URL("https://old.example/"), moved)).toBe(
       "See [the news](/blog/big-day#top), [about](/about), [elsewhere](https://other.example/about) and ![pic](https://old.example/about).",
     );
+  });
+});
+
+/**
+ * A site built the way many app-generated sites are: no header or menu
+ * markup, every address behind a language folder, one title and description
+ * shared by most pages, and email addresses hidden from robots.
+ */
+const hide = (email: string) => {
+  const key = 0x56;
+  return [key, ...[...email].map((letter) => letter.charCodeAt(0) ^ key)].map((code) => code.toString(16).padStart(2, "0")).join("");
+};
+const bare = (main: string, title = "Home", description = "RiverValleyAid Home") => `<!doctype html><html lang="en"><head>
+<title>${title}</title><meta name="description" content="${description}"></head><body>
+<div class="p-4"><div class="container flex">
+  <a class="flex" href="/"><img src="/_next/image?url=https%3A%2F%2Fadmin.rivervalley.example%2Fuploads%2Fword_logo.png&w=128&q=75" alt="logo"><div><h2>River Valley Aid</h2></div></a>
+  <div class="hidden"><ul class="space-x-3">
+    <li class="flex"><a href="/">Home</a></li><li class="flex"><a href="/blog">Blog</a></li>
+    <li class="flex"><a href="/about">About</a></li><li class="flex"><a href="/donation">Donation</a></li>
+    <li class="flex"><a href="/login">Login</a></li>
+  </ul></div>
+  <button class="p-4"></button>
+</div></div>
+${main}
+<div class="fixed"><p><a href="https://rivervalley.example/"><strong>Get started</strong> <span>now</span></a></p></div>
+<footer><a href="/"><img src="/logo-small.png" alt="logo"><h2>River Valley Aid</h2></a>
+<ul><li><a href="/">Home</a></li><li><a href="/blog">Blog</a></li></ul>
+<a href="/Privacy-Policy">Privacy Policy</a>
+<a href="https://www.youtube.com/#"></a><a href="https://twitter.com/#"></a></footer>
+</body></html>`;
+const BARE_HOME = bare(`<main><section><h1>River Valley Aid</h1><p>We bring food and school supplies to families along the river, every week of the year.</p>
+<a href="https://rivervalley.example/en/calendar">Events</a></section>
+<section><h1>Join our community.</h1><p>Write to <a href="/cdn-cgi/l/email-protection#${hide("hello@rivervalley.example")}"><span class="__cf_email__" data-cfemail="${hide("hello@rivervalley.example")}">[email&#160;protected]</span></a> to help.</p></section></main>`);
+
+describe("reading a site that marks no header and no menu", () => {
+  const home = new URL("https://rivervalley.example/en");
+  const site = extractSite(BARE_HOME, home);
+
+  it("takes the name from the logo link when the title only says Home", () => {
+    expect(site.name).toBe("River Valley Aid");
+    expect(isGenericTitle("Home")).toBe(true);
+    expect(isGenericTitle(" Home page ")).toBe(true);
+    expect(isGenericTitle("Home repairs")).toBe(false);
+  });
+
+  it("does not use a description that only repeats the name as the tagline", () => {
+    expect(site.tagline).toBe("");
+    const real = extractSite(bare("<main><h1>Hi</h1></main>", "Home", "Food and school supplies for river families."), home);
+    expect(real.tagline).toBe("Food and school supplies for river families.");
+  });
+
+  it("finds the menu in the bar above the main part", () => {
+    expect(site.menu.map((entry) => entry.label)).toEqual(["Home", "Blog", "About", "Donation", "Login"]);
+    expect(site.menu[1].href).toBe("https://rivervalley.example/blog");
+  });
+
+  it("finds the logo, reads a hidden email address, and skips placeholder social links", () => {
+    expect(site.logo).toContain("word_logo.png");
+    expect(site.email).toBe("hello@rivervalley.example");
+    expect(site.social).toEqual([]);
+  });
+
+  it("still prefers a marked menu, and ignores menus in the footer", () => {
+    const marked = `<html><head><title>X</title></head><body><ul><li><a href="/a">Wrong</a></li><li><a href="/b">List</a></li></ul>
+      <header><nav><a href="/">Home</a><a href="/visit">Visit</a></nav></header><main><p>Hello</p></main>
+      <footer><nav><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav></footer></body></html>`;
+    expect(extractSite(marked, home).menu.map((entry) => entry.label)).toEqual(["Home", "Visit"]);
+    const footerOnly = `<html><body><main><p>Hello</p></main><footer><nav><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav></footer></body></html>`;
+    expect(extractSite(footerOnly, home).menu).toEqual([]);
+  });
+});
+
+describe("reading the pages of such a site", () => {
+  const siteWide = extractPage(BARE_HOME, new URL("https://rivervalley.example/en")).stated;
+
+  it("titles the home page by its main heading instead of Home", () => {
+    const page = extractPage(BARE_HOME, new URL("https://rivervalley.example/en"));
+    expect(page.title).toBe("River Valley Aid");
+    expect(page.stated).toEqual({ title: "Home", description: "RiverValleyAid Home" });
+    expect(page.markdown).not.toContain("# River Valley Aid");
+    expect(page.markdown).toContain("## Join our community.");
+  });
+
+  it("puts a space between links that touch", () => {
+    const html = bare(`<main><p>Our doors are open to everyone who lives along the river, all year.</p><div><a href="/en/calendar">Events</a><a href="/en/donation">Donation</a></div></main>`);
+    const page = extractPage(html, new URL("https://rivervalley.example/en/visit"));
+    expect(page.markdown).toContain("[Events](https://rivervalley.example/en/calendar) [Donation](https://rivervalley.example/en/donation)");
+  });
+
+  it("gives a page that repeats the shared title its own heading, and drops the shared description", () => {
+    const html = bare(`<main><h1>Empower families along the river</h1><p>Your gift buys food, books and bus fares for the families we visit every week.</p></main>`);
+    const page = extractPage(html, new URL("https://rivervalley.example/en/donation"), siteWide);
+    expect(page.title).toBe("Empower families along the river");
+    expect(page.description).toBe("");
+  });
+
+  it("does the same when the shared title is not a generic word", () => {
+    const shared = { title: "Starter Next Blog", description: "Starter Next Blog" };
+    const html = bare(`<main><h2>news</h2><a href="/blog/news/first">First post</a></main>`, "Starter Next Blog", "Starter Next Blog");
+    const page = extractPage(html, new URL("https://rivervalley.example/en/blog/news"), shared);
+    expect(page.title).toBe("News");
+    expect(extractPage(html, new URL("https://rivervalley.example/en/blog/news")).title).toBe("Starter Next Blog");
+  });
+
+  it("falls back to the words in the address", () => {
+    const html = bare(`<main><p>We keep as little about you as we can, and we never sell it to anyone at all.</p></main>`);
+    expect(extractPage(html, new URL("https://rivervalley.example/en/Privacy-Policy"), siteWide).title).toBe("Privacy Policy");
+  });
+
+  it("keeps a page's own title and description", () => {
+    const html = bare(`<main><h1>About Us</h1><p>Founded in 2011.</p></main>`, "River Valley Aid About Us", "Who we are.");
+    const page = extractPage(html, new URL("https://rivervalley.example/en/about"), siteWide);
+    expect(page.title).toBe("River Valley Aid About Us");
+    expect(page.description).toBe("Who we are.");
+  });
+
+  it("never copies the menu as page text when the main part is nearly empty", () => {
+    const page = extractPage(bare(`<main>Loading...</main>`), new URL("https://rivervalley.example/en/blog"), siteWide);
+    expect(page.markdown).toBe("Loading...");
+    expect(page.words).toBe(1);
+  });
+
+  it("leaves the menu and footer out when a page marks no main part at all", () => {
+    const html = bare(`<div><h1>Our story</h1><p>It began with one boat and a box of books.</p></div>`);
+    const page = extractPage(html, new URL("https://rivervalley.example/en/story"), siteWide);
+    expect(page.title).toBe("Our story");
+    expect(page.markdown).toContain("one boat and a box of books");
+    expect(page.markdown).not.toContain("Donation");
+    expect(page.markdown).not.toContain("Login");
+    expect(page.markdown).not.toContain("Privacy Policy");
+  });
+
+  it("writes hidden email addresses out as normal email links", () => {
+    const page = extractPage(BARE_HOME, new URL("https://rivervalley.example/en"));
+    expect(page.markdown).toContain("[hello@rivervalley.example](mailto:hello@rivervalley.example)");
+    expect(page.markdown).not.toContain("email-protection");
+    const broken = extractPage(bare(`<main><p>Write to <a href="/cdn-cgi/l/email-protection#zz">us</a> or <a href="/cdn-cgi/l/email-protection#5600">them</a> any day of the week you like.</p></main>`), new URL("https://rivervalley.example/en/x"));
+    expect(broken.markdown).not.toContain("mailto:");
+  });
+});
+
+describe("how the old site lays out its addresses", () => {
+  it("takes the page that the typed address leads to as the home page", () => {
+    expect(siteShape("/", "/")).toEqual({ home: "/", prefix: "" });
+    expect(siteShape("/", "/en")).toEqual({ home: "/en", prefix: "/en" });
+    expect(siteShape("/", "/pt-BR")).toEqual({ home: "/pt-BR", prefix: "/pt-BR" });
+    expect(siteShape("/", "/home")).toEqual({ home: "/home", prefix: "" });
+    expect(siteShape("/en", "/en")).toEqual({ home: "/en", prefix: "/en" });
+    // Someone who types a page inside the site still gets the real home page.
+    expect(siteShape("/about", "/about")).toEqual({ home: "/", prefix: "" });
+  });
+
+  it("drops the language folder from every address", () => {
+    const shape = siteShape("/", "/en");
+    expect(plainPath("/en", shape)).toBe("/");
+    expect(plainPath("/en/about", shape)).toBe("/about");
+    expect(plainPath("/EN/Privacy-Policy", shape)).toBe("/Privacy-Policy");
+    expect(plainPath("/english", shape)).toBe("/english");
+    expect(plainPath("/fr/about", shape)).toBe("/fr/about");
+    expect(plainPath("/home", siteShape("/", "/home"))).toBe("/");
+    expect(plainPath("/home/team", siteShape("/", "/home"))).toBe("/home/team");
+    expect(placeFor(plainPath("/en", shape), false, "Home")).toEqual({ kind: "page", slug: "", path: "/" });
+    expect(placeFor(plainPath("/en/blog", shape), false, "Blog")).toHaveProperty("skip");
+  });
+
+  it("tells a list of posts from a post by what lies beneath it", () => {
+    const known = ["/", "/blog", "/blog/news", "/blog/news/First-Post", "/blog/events-2024/a-talk", "/about"];
+    expect(hasPagesBeneath("/blog/news", known)).toBe(true);
+    expect(hasPagesBeneath("/blog/Events-2024/", known)).toBe(true);
+    expect(hasPagesBeneath("/blog/news/First-Post", known)).toBe(false);
+    expect(hasPagesBeneath("/blog/new", known)).toBe(false);
   });
 });

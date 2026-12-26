@@ -16,9 +16,17 @@ const globalForDb = globalThis as unknown as {
 
 export function getPool(): Pool {
   if (!globalForDb.openjumpstartPool) {
+    const env = getEnv();
     globalForDb.openjumpstartPool = new Pool({
-      connectionString: getEnv().DATABASE_URL,
+      connectionString: env.DATABASE_URL,
       max: 10,
+      // Managed databases often sign their certificate with their own
+      // authority (Amazon RDS does). Naming it here encrypts the connection
+      // and checks that the server is the real one. Leave "sslmode" out of
+      // DATABASE_URL when this is set, because it would take priority.
+      ...(env.DATABASE_CA_CERT
+        ? { ssl: { ca: env.DATABASE_CA_CERT.replace(/\\n/g, "\n"), rejectUnauthorized: true } }
+        : {}),
     });
   }
   return globalForDb.openjumpstartPool;

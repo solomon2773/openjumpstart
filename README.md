@@ -8,23 +8,49 @@ openjumpstart is built by [Global Jump Start](https://globaljumpstart.org), a
 501(c)(3) nonprofit, and is free for any organization to use under the
 Apache 2.0 license.
 
+## What it does
+
+- **Pages built from sections**, a blog with categories, events, programs,
+  testimonials and donation projects. Everything is a draft until it is
+  published, every published version is kept, and any version can be
+  restored.
+- **Editing by chat.** People connect their own assistant (Claude, ChatGPT
+  or any other that supports MCP) and ask it to make changes. There is also
+  a built-in chat that works with OpenAI, Anthropic, Google, Amazon Bedrock,
+  Azure OpenAI, NVIDIA or any OpenAI-compatible service. Chat follows the
+  same permission levels as the admin screen.
+- **Permission levels.** Contributor, editor, publisher, admin and super
+  admin. A super admin sets the lowest level allowed for each kind of task.
+  Accounts are by invitation only.
+- **Copy a site from its address.** Type the address of an existing
+  website and get its public pages, posts, pictures and logo as drafts in
+  the new design, with a side-by-side report.
+- **Donations** through Stripe and PayPal on their own payment pages, or a
+  payment link you already have. Donation projects show a goal and
+  progress.
+- **A design that is easy to change**: logo, colors, fonts and corners,
+  with presets.
+- **A mailing list** sign-up, with the list, search and export in the admin
+  screen.
+- **Ready for search engines and AI search**: sitemap, structured data,
+  feeds, a Markdown version of every page, and a choice of which AI
+  crawlers may read the site.
+- An activity log of who changed what, in the admin screen or by chat.
+
 ## Status
 
-Early development. Nothing here is ready for a live site yet.
+Not yet released. The features above are built and covered by automated
+tests, but the project has not had its first public release, and the
+install templates for AWS, Azure and Google Cloud have not yet been run in
+real accounts. Payments, AI services and search engine notices have so far
+been tested against stand-ins, not the real services.
 
-What works today is the foundation:
+## Guides
 
-- Sign-in with email and password, Google or GitHub.
-- Accounts by invitation only. Nobody can sign themselves up.
-- Five permission levels (contributor, editor, publisher, admin, super
-  admin), and a screen where a super admin sets the lowest level allowed
-  to do each kind of task.
-- An activity log of who changed what.
-- A Docker setup and automatic checks.
-
-Still to come: pages, blog and categories, media, the design system,
-donations, the mailing list, the MCP connection for chat, the built-in
-chat, and the importer that copies an existing website.
+| | |
+| --- | --- |
+| Install | [Docker](docs/install-docker.md), [AWS](docs/install-aws.md), [Azure](docs/install-azure.md), [Google Cloud](docs/install-google-cloud.md) |
+| Use | [First steps](docs/first-steps.md), [Coworker guide](docs/coworker-guide.md), [Looking after the site](docs/upkeep.md) |
 
 ## Run it with Docker
 
@@ -44,8 +70,7 @@ docker compose up -d --build
 The site is now on port 3000, with its own PostgreSQL database. The
 database tables are created and updated automatically when the site starts.
 
-For a live site, put a reverse proxy that handles HTTPS in front of it and
-set `SITE_URL` to the public `https://` address.
+For a live site with HTTPS, see the [Docker guide](docs/install-docker.md).
 
 ### Create the first account
 
@@ -77,7 +102,7 @@ the provider.
 ## Develop
 
 You need Node.js 22.13 or newer (the Docker image uses Node.js 26) and a
-PostgreSQL database (version 19 is what we test with).
+PostgreSQL database (versions 18 and 19 are tested).
 
 ```sh
 npm install
@@ -96,8 +121,10 @@ npm run dev
 | `npm run db:generate` | Create a migration after changing the database schema |
 | `npm run db:migrate` | Apply migrations by hand |
 
-The browser tests walk through setup, invitations and permissions in a real
-browser against a real database, and they **empty that database first**.
+The browser tests walk through the whole product in a real browser against
+a real database, and they **empty that database first**. Stripe, PayPal, AI
+services and other websites are replaced by small stand-ins that the tests
+start themselves.
 Point `E2E_DATABASE_URL` at a database whose name ends in `_test`, run
 `npm run build`, then `npm run test:e2e`.
 
@@ -105,16 +132,25 @@ Point `E2E_DATABASE_URL` at a database whose name ends in `_test`, run
 
 - [Next.js](https://nextjs.org) and React, in TypeScript
 - PostgreSQL with [Drizzle](https://orm.drizzle.team)
-- [Better Auth](https://better-auth.com) for sign-in
+- [Better Auth](https://better-auth.com) for sign-in and for the chat
+  connection's sign-in
+- The [Model Context Protocol](https://modelcontextprotocol.io) for chat
+  tools, and the [AI SDK](https://ai-sdk.dev) for the built-in chat
 - [Tailwind CSS](https://tailwindcss.com) for styling
 
 | Folder | What is in it |
 | --- | --- |
 | `src/app` | Pages and server actions |
 | `src/components` | Shared interface pieces |
-| `src/lib` | Sign-in, permissions, database and settings |
+| `src/lib` | The rules: content, permissions, chat tools, donations, site copy, settings |
 | `drizzle` | Database migrations |
+| `deploy` | Install templates for AWS, Azure and Google Cloud |
+| `docs` | Guides |
 | `tests` | Unit tests and browser tests |
+
+The admin screen and the chat tools both call the same functions in
+`src/lib`, and each of those functions checks the person's permission
+level itself. That is how the two ways of editing stay in step.
 
 ## Security
 

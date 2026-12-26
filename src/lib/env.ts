@@ -10,6 +10,8 @@ import { z } from "zod";
 const schema = z.object({
   SITE_URL: z.url(),
   DATABASE_URL: z.string().min(1),
+  /** The certificate authority of the database server, as PEM text. */
+  DATABASE_CA_CERT: z.string().optional(),
   AUTH_SECRET: z
     .string()
     .min(32, "AUTH_SECRET must be at least 32 characters long"),

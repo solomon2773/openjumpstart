@@ -1,0 +1,28 @@
+# Adds HTTPS to the Docker setup, with certificates that renew by themselves.
+#
+# Use it when the server is reached directly from the internet and nothing
+# else on it handles HTTPS. Point your domain at the server first, set
+# SITE_DOMAIN in .env to that domain (for example www.example.org) and
+# SITE_URL to https:// plus that domain. Then:
+#
+#   docker compose -f compose.yaml -f compose.https.yaml up -d --build
+#
+# Ports 80 and 443 must be open. The certificates come from Let's Encrypt.
+
+services:
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    command: caddy reverse-proxy --from ${SITE_DOMAIN:?Set SITE_DOMAIN in .env} --to app:3000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      # The certificates.
+      - https-data:/data
+
+volumes:
+  https-data:

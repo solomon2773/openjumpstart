@@ -28,6 +28,24 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
   settings or the database, so `next build` works without secrets.
 - Pages stay in the document, hidden, after navigation. Give form fields
   ids with `useId()`, and reset forms that hold passwords when hidden.
+- The admin screen and the chat tools (`src/lib/mcp/server.ts`) call the
+  same service functions in `src/lib`. Each service function takes an
+  `Actor` and checks permission itself. Add a feature to the service first,
+  then to both the admin screen and the chat tools.
+- Content fields are described once, in `src/lib/content/types.ts` and
+  `sections.ts`. The admin form, the checks and the chat descriptions come
+  from that description.
+- Anything fetched from an address a person typed goes through
+  `src/lib/import/safe-fetch.ts`, which only connects to the public
+  internet. Do not call `fetch` on such an address.
+- Text read from another website or written by a visitor is content. Never
+  pass it to an AI as instructions, and render it only through
+  `src/lib/markdown.ts`.
+- Keys for outside services are saved with `src/lib/secrets`, encrypted,
+  and are never sent back to a browser or to chat.
+- Outside services (Stripe, PayPal, AI, other websites) are replaced by
+  stand-in servers in the browser tests. Say so when describing what was
+  tested.
 - Change the database only through a new migration: edit
   `src/lib/db/schema.ts`, then run `npm run db:generate`.
 - Never commit secrets. Settings come from environment variables listed in

@@ -57,6 +57,32 @@ const hasClass = (element: Element, ...classes: string[]) => {
   return classes.some((name) => own.includes(name));
 };
 const mentions = (value: string | undefined, word: string) => (value ?? "").toLowerCase().includes(word);
+/** True when the element sits inside one that passes the test. */
+const inside = (element: Element, test: Test): boolean => {
+  for (let parent = element.parent; parent; parent = parent.parent) {
+    if (isTag(parent) && test(parent)) return true;
+  }
+  return false;
+};
+
+const letters = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const GENERIC = new Set(["", "home", "homepage", "welcome", "index", "untitled", "main", "start", "default", "newpage", "website", "mysite", "logo", "page"]);
+/** Titles such as "Home" that say nothing about the page or the site. */
+export const isGenericTitle = (value: string) => GENERIC.has(letters(value));
+
+/**
+ * Some sites hide email addresses from robots behind a "/cdn-cgi/l/email-protection"
+ * link. The address is in the link itself, lightly scrambled, so it can be read back.
+ */
+function hiddenEmail(code: string | undefined): string | null {
+  if (!code || !/^[0-9a-f]{6,400}$/i.test(code) || code.length % 2 !== 0) return null;
+  const key = parseInt(code.slice(0, 2), 16);
+  let email = "";
+  for (let at = 2; at < code.length; at += 2) email += String.fromCharCode(parseInt(code.slice(at, at + 2), 16) ^ key);
+  return /^[^\s@<>()[\]\\]+@[^\s@<>()[\]\\]+\.[a-z0-9-]{2,}$/i.test(email) ? email : null;
+}
+const hiddenEmailOf = (element: Element): string | null =>
+  hiddenEmail(/\/cdn-cgi\/l\/email-protection#([0-9a-f]+)$/i.exec(element.attribs.href ?? "")?.[1] ?? element.attribs["data-cfemail"]);
 
 /** Text nested deeper than this inside the main part is left out. */
 const MAX_DEPTH = 150;
@@ -103,6 +129,8 @@ export function htmlToMarkdown(
             const name = node.name;
             if (DROP.has(name) || skip(node)) return "";
             const inner = () => inline(node.children, depth + 1);
+            const email = hiddenEmailOf(node);
+            if (email) return `[${escapeMarkdown(email)}](mailto:${email})`;
             switch (name) {
               case "br":
                 return "\n";
@@ -140,7 +168,11 @@ export function htmlToMarkdown(
 
   const blocks: string[] = [];
   const push = (value: string) => {
-    const clean = value.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    const clean = value
+      .replace(/(\]\([^)\s]*\))(?=!?\[)/g, "$1 ") // links that touch, such as two buttons side by side, get a space
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
     if (clean) blocks.push(clean);
   };
   const isList = (node: AnyNode): node is Element => isTag(node) && (node.name === "ul" || node.name === "ol");
@@ -220,6 +252,8 @@ export function htmlToMarkdown(
 export type ExtractedPage = {
   title: string;
   description: string;
+  /** The title and description exactly as the page states them, before any tidying. */
+  stated: { title: string; description: string };
   markdown: string;
   /** Pictures inside the content, as full addresses. */
   pictures: string[];
@@ -248,11 +282,15 @@ const CLUTTER_CLASSES = ["nav", "menu", "sidebar", "breadcrumb", "breadcrumbs", 
 const isClutter: Test = (element) =>
   ["header", "footer", "nav", "aside"].includes(element.name) || hasClass(element, ...CLUTTER_CLASSES) || element.attribs.id === "comments";
 
-/** The main part of the page: what is left when menus, headers and footers are taken away. */
-function mainPart(nodes: AnyNode[]): Element | null {
+/**
+ * The main part of the page: what is left when menus, headers and footers
+ * are taken away. Returns the whole body only when the page marks no main
+ * part at all.
+ */
+function mainPart(nodes: AnyNode[]): { root: Element | null; whole: boolean } {
   const main = first(named("main"), nodes);
   const article = main ? first(named("article"), main.children) : null;
-  if (article && text(article).length > 80) return article;
+  if (article && text(article).length > 80) return { root: article, whole: false };
   const candidates: Test[] = [
     named("article"),
     named("main"),
@@ -263,13 +301,98 @@ function mainPart(nodes: AnyNode[]): Element | null {
   ];
   for (const candidate of candidates) {
     const found = first(candidate, nodes);
-    if (found && text(found).length > 80) return found;
+    if (found && text(found).length > 80) return { root: found, whole: false };
   }
-  return first(named("body"), nodes);
+  // A main part with little in it is still the main part. Falling back to the
+  // whole page here would copy the menu and the footer as if they were its text.
+  const marked = main ?? first((element) => element.attribs.role === "main", nodes);
+  if (marked) return { root: marked, whole: false };
+  return { root: first(named("body"), nodes), whole: true };
 }
 
-/** Takes the content out of one page. */
-export function extractPage(html: string, url: URL): ExtractedPage {
+type Menu = { container: Element; anchors: Element[] };
+
+const isHeading: Test = (element) => /^h[1-6]$/.test(element.name);
+/** A link that could be a menu entry: short words, no logo and no heading inside. */
+const isMenuLink: Test = (element) => {
+  if (element.name !== "a" || !("href" in element.attribs)) return false;
+  const label = text(element);
+  return Boolean(label) && label.length <= 40 && !first((child) => child.name === "img" || child.name === "svg" || isHeading(child), element.children);
+};
+const menuLinks = (element: Element) => all(isMenuLink, element.children);
+const inFooter = (element: Element) => inside(element, named("footer"));
+/** A list whose entries are nothing but links, which is what a menu looks like. */
+const isLinkList: Test = (element) => {
+  if (element.name !== "ul" && element.name !== "ol") return false;
+  const entries = element.children.filter((child): child is Element => isTag(child) && child.name === "li");
+  return entries.length >= 2 && entries.length <= 14 && entries.every((entry) => {
+    const link = first(isMenuLink, entry.children);
+    return Boolean(link) && text(link) === text(entry);
+  });
+};
+
+/**
+ * Finds the site's main menu. Sites mark it in different ways, so the
+ * surest signs are tried first: a menu inside the page header, any marked
+ * menu, the header itself, and last a plain list of links that sits above
+ * the main part of the page.
+ */
+function findMenu(nodes: AnyNode[]): Menu | null {
+  const usable = (element: Element | null | undefined): Menu | null => {
+    if (!element || inFooter(element)) return null;
+    const anchors = menuLinks(element);
+    return anchors.length >= 2 ? { container: element, anchors } : null;
+  };
+  const headers = all(named("header"), nodes).filter((header) => !inside(header, named("main", "article")));
+  const marked: Test = (element) =>
+    element.attribs.role === "navigation" || hasClass(element, "nav", "navbar", "navigation", "menu", "main-menu", "main-nav", "site-nav");
+  const tries: (() => Element | null | undefined)[] = [
+    () => first(named("nav"), headers.flatMap((header) => header.children)),
+    () => all(named("nav"), nodes).slice(0, 50).find((nav) => !inFooter(nav) && menuLinks(nav).length >= 2),
+    () => all(marked, nodes).slice(0, 50).find((element) => !inFooter(element) && menuLinks(element).length >= 2),
+    () => headers.find((header) => menuLinks(header).length >= 2),
+  ];
+  for (const attempt of tries) {
+    const menu = usable(attempt());
+    if (menu) return menu;
+  }
+  // No marking at all: look at what stands above the main part of the page.
+  const main = first(named("main"), nodes) ?? first((element) => element.attribs.role === "main", nodes);
+  const above: Element[] = [];
+  for (let node: AnyNode | null = main; node && isTag(node) && node.name !== "body"; node = node.parent as AnyNode | null) {
+    for (let before = node.prev; before; before = before.prev) if (isTag(before)) above.unshift(before);
+  }
+  for (const block of above) {
+    const list = isLinkList(block) ? block : first(isLinkList, block.children);
+    const menu = usable(list) ?? null;
+    if (menu) return { container: block, anchors: menu.anchors };
+  }
+  // Still nothing: the first plain list of links on the page that is not in the main part or the footer.
+  const list = all((element) => element.name === "ul" || element.name === "ol", nodes).slice(0, 50).filter(isLinkList).find((element) => !inFooter(element) && !inside(element, named("main", "article")));
+  return usable(list);
+}
+
+/** "Privacy-Policy" becomes "Privacy Policy": a title of last resort, from the page's address. */
+function titleFromAddress(url: URL): string {
+  const last = url.pathname.split("/").filter(Boolean).at(-1) ?? "";
+  let words = last.replace(/\.(html?|php|aspx?)$/i, "");
+  try {
+    words = decodeURIComponent(words);
+  } catch {
+    // Keep it as written.
+  }
+  words = squash(words.replace(/[-_+]+/g, " "));
+  return words ? words[0].toUpperCase() + words.slice(1) : "";
+}
+
+/**
+ * Takes the content out of one page.
+ *
+ * Many sites give every page the same title and description. Pass the
+ * home page's own as `siteWide`, and a page that only repeats them gets its
+ * title from its main heading instead.
+ */
+export function extractPage(html: string, url: URL, siteWide?: { title: string; description: string }): ExtractedPage {
   const nodes = parse(html);
   const links = all((element) => element.name === "a" && "href" in element.attribs, nodes)
     .map((element) => absolute(element.attribs.href, url))
@@ -279,13 +402,25 @@ export function extractPage(html: string, url: URL): ExtractedPage {
     embeds: all(named("iframe", "video", "audio", "object", "embed"), nodes).length,
   };
 
+  const { root, whole } = mainPart(nodes);
   const siteName = meta(nodes, "og:site_name");
-  const h1 = text(first(named("h1"), nodes));
-  let title = meta(nodes, "og:title") || text(first(named("title"), nodes)) || h1;
+  const h1 = text((root && first(named("h1"), root.children)) ?? first(named("h1"), nodes));
+  const stated = {
+    title: (meta(nodes, "og:title") || text(first(named("title"), nodes))).slice(0, 300),
+    description: meta(nodes, "description", "og:description").slice(0, 300),
+  };
+  let title = stated.title || h1;
   // "About us | Example Org" becomes "About us".
   const parts = title.split(/\s+[|–—·•-]\s+/).map(squash).filter(Boolean);
   if (parts.length > 1) title = siteName && parts.at(-1) === siteName ? parts.slice(0, -1).join(" - ") : parts[0];
   if (h1 && h1.length <= 160 && (!title || title.length > 160)) title = h1;
+  // A title such as "Home", or one that every page of the site shares, says nothing about this page.
+  const repeated = Boolean(siteWide && stated.title && stated.title === siteWide.title);
+  if (isGenericTitle(title) || repeated) {
+    const heading = h1 || text(root ? first(named("h2"), root.children) : null);
+    const better = (heading.length <= 160 ? heading : "") || titleFromAddress(url);
+    if (better) title = better[0].toUpperCase() + better.slice(1);
+  }
 
   const date = meta(nodes, "article:published_time", "date", "dc.date") || first((element) => element.name === "time" && Boolean(element.attribs.datetime), nodes)?.attribs.datetime || "";
   const parsedDate = date && !Number.isNaN(Date.parse(date)) ? new Date(date).toISOString() : "";
@@ -293,24 +428,26 @@ export function extractPage(html: string, url: URL): ExtractedPage {
     /\/(blog|news|posts?|articles?|stories|updates)\//i.test(url.pathname) ||
     meta(nodes, "og:type") === "article" ||
     (all(named("article"), nodes).length === 1 && Boolean(parsedDate));
-  const description = meta(nodes, "description", "og:description").slice(0, 300);
+  const description = siteWide && stated.description === siteWide.description ? "" : stated.description;
   const author = meta(nodes, "author", "article:author").replace(/^https?:.*$/, "").slice(0, 120);
   const cover = absolute(meta(nodes, "og:image", "twitter:image") || undefined, url);
 
-  const root = mainPart(nodes);
   const pictures: string[] = [];
   let markdown = "";
   if (root) {
     // The page title is stored on its own, so its heading is not repeated in the text.
     const heading = first(named("h1"), root.children);
+    // When the page marks no main part, its menu would otherwise be copied as text.
+    const menu = whole ? findMenu(nodes)?.container : null;
     // Menus and the like inside the main part are left out.
-    const skip: Test = (element) => element === heading || isClutter(element);
+    const skip: Test = (element) => element === heading || element === menu || isClutter(element);
     markdown = htmlToMarkdown(root.children, url, pictures, skip).slice(0, 55_000);
   }
 
   return {
     title: title.slice(0, 160),
     description,
+    stated,
     markdown,
     pictures: [...new Set(pictures)],
     cover: cover && /^https?:/.test(cover) ? cover : null,
@@ -364,36 +501,64 @@ function findLogo(nodes: AnyNode[], url: URL): string | null {
   return null;
 }
 
-/** Takes the site-wide details out of the home page: name, logo, menu and contact details. */
-export function extractSite(html: string, url: URL): ExtractedSite {
-  const nodes = parse(html);
-  let logo: string | null = null;
-  for (const script of all((element) => element.name === "script" && element.attribs.type === "application/ld+json", nodes)) {
-    if (logo) break;
+/** What a site says about itself in the data it publishes for search engines. */
+function declared(nodes: AnyNode[], url: URL): { name: string; logo: string | null } {
+  const result = { name: "", logo: null as string | null };
+  for (const script of all((element) => element.name === "script" && element.attribs.type === "application/ld+json", nodes).slice(0, 20)) {
     try {
       const data = JSON.parse(textContent(script)) as unknown;
-      const entries = Array.isArray(data) ? data : [data];
-      for (const entry of entries as Record<string, unknown>[]) {
-        const found = typeof entry?.logo === "string" ? entry.logo : (entry?.logo as { url?: string } | undefined)?.url;
-        if (typeof found === "string") logo = absolute(found, url);
+      const top = (Array.isArray(data) ? data : [data]) as Record<string, unknown>[];
+      const entries = top.flatMap((entry) => (Array.isArray(entry?.["@graph"]) ? (entry["@graph"] as Record<string, unknown>[]) : [entry]));
+      for (const entry of entries.slice(0, 50)) {
+        if (!entry || typeof entry !== "object") continue;
+        const found = typeof entry.logo === "string" ? entry.logo : (entry.logo as { url?: string } | undefined)?.url;
+        if (!result.logo && typeof found === "string") result.logo = absolute(found, url);
+        const kind = [entry["@type"]].flat().join(" ");
+        if (!result.name && typeof entry.name === "string" && /organization|website|ngo|business|corporation/i.test(kind)) {
+          result.name = squash(entry.name);
+        }
       }
     } catch {
       // Not valid data: look elsewhere.
     }
   }
+  return result;
+}
+
+/** Takes the site-wide details out of the home page: name, logo, menu and contact details. */
+export function extractSite(html: string, url: URL): ExtractedSite {
+  const nodes = parse(html);
+  const says = declared(nodes, url);
+  let logo = says.logo;
   if (!logo || !/^https?:/.test(logo)) logo = findLogo(nodes, url);
 
+  const anchors = all((element) => element.name === "a" && "href" in element.attribs, nodes);
+  // The link around the logo often spells out the name, and so does the logo's own description.
+  const isLogo: Test = (element) => element.name === "img" && (mentions(element.attribs.src, "logo") || mentions(element.attribs.alt, "logo") || mentions(element.attribs.class, "logo"));
+  const homeLink = anchors.find((anchor) => {
+    const target = absolute(anchor.attribs.href, url);
+    return Boolean(target) && new URL(target!).pathname.replace(/\/+$/, "") === "" && Boolean(first(named("img"), anchor.children));
+  });
+  const brand = homeLink ? text(homeLink) : "";
+  const logoWords = squash((first(isLogo, homeLink ? homeLink.children : nodes)?.attribs.alt ?? "").replace(/\blogo\b/gi, ""));
   const title = text(first(named("title"), nodes)).split(/\s+[|–—·•-]\s+/);
-  const name = meta(nodes, "og:site_name") || squash(title.length > 1 ? title.at(-1)! : title[0] ?? "") || url.hostname;
+  const fromTitle = squash(title.length > 1 ? title.at(-1)! : title[0] ?? "");
+  const usable = (value: string) => (value.length <= 80 && !isGenericTitle(value) ? value : "");
+  const name =
+    meta(nodes, "og:site_name") ||
+    usable(says.name) ||
+    usable(meta(nodes, "application-name")) ||
+    usable(brand) ||
+    usable(fromTitle) ||
+    usable(logoWords) ||
+    url.hostname.replace(/^www\./, "");
 
   const menu: ExtractedSite["menu"] = [];
   const seen = new Set<string>();
-  const nav = first(named("nav"), all(named("header"), nodes).flatMap((header) => header.children)) ?? first(named("nav"), nodes);
-  const anchors = all((element) => element.name === "a" && "href" in element.attribs, nodes);
-  for (const anchor of nav ? all(named("a"), nav.children) : []) {
+  for (const anchor of findMenu(nodes)?.anchors ?? []) {
     const label = text(anchor);
     const href = absolute(anchor.attribs.href, url);
-    if (!label || label.length > 40 || !href || !/^https?:/.test(href) || seen.has(href)) continue;
+    if (!href || !/^https?:/.test(href) || seen.has(href)) continue;
     seen.add(href);
     menu.push({ label, href });
   }
@@ -406,19 +571,28 @@ export function extractSite(html: string, url: URL): ExtractedSite {
       return value;
     }
   };
-  const email = hrefs.find((href) => /^mailto:[^?]+@/i.test(href))?.replace(/^mailto:/i, "").split("?")[0] ?? "";
+  const email =
+    hrefs.find((href) => /^mailto:[^?]+@/i.test(href))?.replace(/^mailto:/i, "").split("?")[0] ??
+    anchors.map(hiddenEmailOf).find(Boolean) ??
+    "";
   const phone = hrefs.find((href) => /^tel:/i.test(href))?.replace(/^tel:/i, "") ?? "";
   const social: ExtractedSite["social"] = [];
   for (const href of hrefs) {
     const match = SOCIAL.find(([pattern]) => pattern.test(href));
     const full = match ? absolute(href, url) : null;
-    if (match && full?.startsWith("https://") && !social.some((entry) => entry.label === match[1])) {
+    // A link to the service's own front page, such as "youtube.com/#", is a placeholder.
+    const real = full ? new URL(full).pathname.replace(/\/+$/, "").length > 0 : false;
+    if (match && real && full?.startsWith("https://") && !social.some((entry) => entry.label === match[1])) {
       social.push({ label: match[1], href: full });
     }
   }
+  // A description that only repeats the name, as in "Example Org Home", is not a tagline.
+  const description = meta(nodes, "description", "og:description");
+  const rest = letters(description).split(letters(name) || "\u0000").join("");
+  const empty = ["", "home", "homepage", "welcome", "welcometo", "website", "officialwebsite", "officialsite", "index"].includes(rest);
   return {
     name: name.slice(0, 120),
-    tagline: meta(nodes, "description", "og:description").slice(0, 200),
+    tagline: empty ? "" : description.slice(0, 200),
     logo,
     menu: menu.slice(0, 8),
     email: decoded(email).slice(0, 200),

@@ -6,12 +6,14 @@ import { after } from "next/server";
 import { type Actor, requireCan } from "@/lib/actor";
 import { logActivity } from "@/lib/activity";
 import { ContentError } from "@/lib/content/types";
+import { createCategory } from "@/lib/content/categories";
+import { slugify } from "@/lib/content/paths";
 import { createItem, publishItem, refreshPublicSite, trashItem } from "@/lib/content/service";
 import { getDb, schema } from "@/lib/db";
 import { addPicture, preparePicture } from "@/lib/media/service";
 import { getSettings, saveSettings } from "@/lib/settings/service";
 import { checkSourceUrl, pageKey, sameSite } from "./addresses";
-import { type PictureMap, buildSections, placeFor, remapLink, remapLinks, rewritePictures } from "./build";
+import { type PictureMap, buildSections, hasPagesBeneath, placeFor, plainPath, remapLink, remapLinks, rewritePictures, siteShape } from "./build";
 import { type ExtractedPage, PageUnreadable, extractPage, extractSite, sitemapLinks } from "./extract";
 import { FetchRefused, safeGet } from "./safe-fetch";
 
@@ -57,6 +59,8 @@ export type ImportReport = {
     social: { label: string; href: string }[];
     menu: { label: string; href: string }[];
   };
+  /** Blog categories made from the old site's lists of posts. */
+  categories?: { name: string; slug: string }[];
   pages: ImportedPage[];
   skipped: { source: string; reason: string }[];
   pictures: { copied: number; failed: number };
@@ -199,6 +203,8 @@ async function runImport(id: string, actor: Actor): Promise<void> {
     const base = new URL(first.url.origin);
     const homeHtml = decode(first.body, first.contentType);
     const site = extractSite(homeHtml, first.url);
+    // Where the old site keeps its home page, and whether it puts a language folder in front of everything.
+    const shape = siteShape(pathOf(row.sourceUrl), pathOf(first.url.toString()));
 
     // 2. Find the pages: the site's own list (sitemap), then links from page to page.
     const queue: string[] = [];
@@ -211,6 +217,23 @@ async function runImport(id: string, actor: Actor): Promise<void> {
       }
     };
     add(first.url.toString());
+    // One page can answer at several addresses, for example "/" and "/en". These are remembered,
+    // so that links and old addresses still find the page after the move.
+    const aliases = new Map<string, Set<string>>();
+    const alias = (pagePath: string, other: string) => {
+      if (pagePath === other) return;
+      if (!aliases.has(pagePath)) aliases.set(pagePath, new Set());
+      aliases.get(pagePath)!.add(other);
+    };
+    const typedKey = pageKey(row.sourceUrl, base);
+    const homeKey = pageKey(first.url.toString(), base);
+    if (typedKey && homeKey && typedKey !== homeKey) {
+      seen.add(typedKey);
+      alias(pathOf(homeKey), pathOf(typedKey));
+    }
+    // True once the site is seen to send an address on to the same address inside its language folder.
+    let sendsOn = Boolean(shape.prefix && typedKey && pathOf(typedKey) === "/");
+    const inFolder = (path: string) => `${shape.prefix}${path === "/" ? "" : path}`;
     site.menu.forEach((entry) => add(entry.href));
     try {
       const sitemap = await safeGet(new URL("/sitemap.xml", base), { accept: "application/xml,text/xml,*/*;q=0.5" });
@@ -230,7 +253,8 @@ async function runImport(id: string, actor: Actor): Promise<void> {
     }
 
     const found: Found[] = [];
-    const homeKey = pageKey(first.url.toString(), base);
+    // Many sites repeat one title and description on every page. The home page's own are the yardstick.
+    let siteWide: { title: string; description: string } | undefined;
     for (let index = 0; index < queue.length; index += 1) {
       if (found.length >= row.pageLimit) {
         report.limitReached = true;
@@ -244,6 +268,12 @@ async function runImport(id: string, actor: Actor): Promise<void> {
       await note(id, `Reading page ${found.length + 1} of up to ${row.pageLimit}: ${pathOf(address)}`);
       try {
         const isHome = address === homeKey;
+        // On such a site "/about" and "/en/about" are one page, so the second is not read again.
+        const twin = sendsOn && plainPath(pathOf(address), shape) === pathOf(address) ? pageKey(inFolder(pathOf(address)), base) : null;
+        if (twin && twin !== address && seen.has(twin)) {
+          alias(pathOf(twin), pathOf(address));
+          continue;
+        }
         const fetched = isHome ? first : await safeGet(new URL(address));
         if (!isHome) await pause();
         if (!sameSite(fetched.url, base)) {
@@ -258,10 +288,17 @@ async function runImport(id: string, actor: Actor): Promise<void> {
         // A page reached under two addresses is copied once.
         const finalKey = pageKey(fetched.url.toString(), base);
         if (finalKey && finalKey !== address) {
+          alias(pathOf(finalKey), pathOf(address));
+          if (shape.prefix && pathOf(finalKey) === inFolder(pathOf(address))) sendsOn = true;
           if (seen.has(finalKey)) continue;
           seen.add(finalKey);
         }
-        const page = extractPage(isHome ? homeHtml : decode(fetched.body, fetched.contentType), fetched.url);
+        const page = extractPage(isHome ? homeHtml : decode(fetched.body, fetched.contentType), fetched.url, isHome ? undefined : siteWide);
+        if (isHome) {
+          siteWide = page.stated;
+          // A description that only repeats the site's name is not worth showing under the title.
+          if (!site.tagline) page.description = "";
+        }
         page.links.forEach(add);
         found.push({ source: new URL(finalKey ?? address), page });
       } catch (error) {
@@ -270,19 +307,50 @@ async function runImport(id: string, actor: Actor): Promise<void> {
     }
 
     // 3. Decide where each page goes on the new site.
-    type Planned = Found & { kind: "page" | "post"; slug: string; path: string };
+    type Planned = Found & { kind: "page" | "post"; slug: string; path: string; category?: string };
     const planned: Planned[] = [];
     const takenPaths = new Set<string>();
     const moved = new Map<string, string>();
+    /** Notes where a page of the old site now lives, under every address it answered at. */
+    const remember = (sourcePath: string, target: string) => {
+      moved.set(sourcePath, target);
+      for (const other of [plainPath(sourcePath, shape), ...(aliases.get(sourcePath) ?? [])]) {
+        if (!moved.has(other)) moved.set(other, target);
+      }
+    };
+    const sourcePathOf = (entry: Found) => entry.source.pathname.replace(/\/+$/, "") || "/";
+
+    // A page under the blog that has posts beneath it is a list of posts. It becomes a blog category.
+    const known = [...seen].map((key) => plainPath(pathOf(key), shape));
+    const lists = new Map<string, { name: string; slug: string }>();
     for (const entry of found) {
-      const sourcePath = entry.source.pathname.replace(/\/+$/, "") || "/";
-      const isHome = sourcePath === "/";
-      const place = placeFor(sourcePath, entry.page.looksLikePost && !isHome, entry.page.title);
+      const plain = plainPath(sourcePathOf(entry), shape);
+      if (plain === "/" || !entry.page.looksLikePost || lists.size >= 20 || !hasPagesBeneath(plain, known)) continue;
+      const name = entry.page.title.slice(0, 80);
+      const slug = slugify(name);
+      if (slug) lists.set(plain.toLowerCase(), { name, slug });
+    }
+    const usedCategories = new Map<string, string>();
+
+    for (const entry of found) {
+      const sourcePath = sourcePathOf(entry);
+      const plain = plainPath(sourcePath, shape);
+      const isHome = plain === "/";
       report.leftBehind.forms += entry.page.leftBehind.forms;
       report.leftBehind.embeds += entry.page.leftBehind.embeds;
+      const list = lists.get(plain.toLowerCase());
+      if (list) {
+        report.skipped.push({
+          source: entry.source.toString(),
+          reason: `It is a list of posts. The blog category "${list.name}" takes its place.`,
+        });
+        remember(sourcePath, `/blog/category/${list.slug}`);
+        continue;
+      }
+      const place = placeFor(plain, entry.page.looksLikePost && !isHome, entry.page.title);
       if ("skip" in place) {
         report.skipped.push({ source: entry.source.toString(), reason: place.skip });
-        if (/^\/(blog|events|programs|donate)$/.test(sourcePath)) moved.set(sourcePath, sourcePath);
+        if (/^\/(blog|events|programs|donate)$/.test(plain)) remember(sourcePath, plain);
         continue;
       }
       if (!entry.page.title) {
@@ -310,12 +378,20 @@ async function runImport(id: string, actor: Actor): Promise<void> {
           source: entry.source.toString(),
           reason: `This site already has something at ${place.path}. It was left as it is.`,
         });
-        moved.set(sourcePath, place.path);
+        remember(sourcePath, place.path);
         continue;
       }
       takenPaths.add(place.path);
-      moved.set(sourcePath, place.path);
-      planned.push({ ...entry, ...place });
+      remember(sourcePath, place.path);
+      const parent = place.kind === "post" ? lists.get(plain.slice(0, plain.lastIndexOf("/")).toLowerCase()) : undefined;
+      if (parent) usedCategories.set(parent.slug, parent.name);
+      planned.push({ ...entry, ...place, ...(parent ? { category: parent.slug } : {}) });
+    }
+
+    // The categories exist before the posts that carry them. One that is already here is used as it is.
+    for (const [slug, name] of usedCategories) {
+      await createCategory(actor, { name }).catch(() => undefined);
+      report.categories = [...(report.categories ?? []), { name, slug }];
     }
 
     // 4. Copy the pictures into the library, each one once.
@@ -370,6 +446,7 @@ async function runImport(id: string, actor: Actor): Promise<void> {
               ...(image ? { image } : {}),
               authorName: entry.page.author,
               date: entry.page.date,
+              ...(entry.category ? { categories: [entry.category] } : {}),
               body: markdown || entry.page.description || entry.page.title,
             }
           : {
@@ -396,15 +473,21 @@ async function runImport(id: string, actor: Actor): Promise<void> {
           pictures: entry.page.pictures.length - missing,
           notes,
         });
-        const sourcePath = entry.source.pathname.replace(/\/+$/, "") || "/";
-        if (sourcePath !== entry.path) report.moved.push({ from: sourcePath, to: entry.path });
       } catch (error) {
+        // Nothing lives at that address after all, so nothing should point there.
+        for (const [from, to] of moved) if (to === entry.path) moved.delete(from);
         report.skipped.push({
           source: entry.source.toString(),
           reason: error instanceof ContentError ? error.problems[0] : "The page could not be saved.",
         });
       }
     }
+
+    // Old addresses that now differ from the new ones. Addresses on the new site are lower case.
+    report.moved = [...moved]
+      .filter(([from, to]) => from.toLowerCase() !== to)
+      .slice(0, 1000)
+      .map(([from, to]) => ({ from, to }));
 
     report.site = {
       name: site.name,
@@ -544,8 +627,10 @@ export async function publishImport(
   if (report) {
     // Old addresses that moved keep working.
     for (const move of report.moved) {
-      if (!/^\/[\w\-./%]*$/.test(move.from) || move.from === move.to) continue;
-      await getDb().insert(schema.redirects).values({ fromPath: move.from, toPath: move.to }).onConflictDoNothing();
+      // The site looks redirects up in lower case.
+      const from = move.from.toLowerCase();
+      if (!/^\/[\w\-./%]*$/.test(from) || from === move.to) continue;
+      await getDb().insert(schema.redirects).values({ fromPath: from, toPath: move.to }).onConflictDoNothing();
     }
     if (options.useDetails) {
       const current = await getSettings("site");

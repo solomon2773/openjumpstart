@@ -197,7 +197,11 @@ export async function BlogIndex({
 }: {
   category?: { slug: string; name: string; description: string };
 }) {
-  const [posts, categories] = await Promise.all([listPosts(category?.slug), listCategories()]);
+  const [everyPost, everyCategory] = await Promise.all([listPosts(), listCategories()]);
+  const inCategory = (slug: string) => everyPost.filter((post) => (post.data.categories as string[] | undefined)?.includes(slug));
+  const posts = category ? inCategory(category.slug) : everyPost;
+  // A category shows up once it has a post that is live.
+  const categories = everyCategory.filter((c) => c.slug === category?.slug || inCategory(c.slug).length > 0);
   const chip = "rounded-full border px-4 py-1.5 text-sm font-semibold";
   return (
     <>

@@ -88,6 +88,41 @@ export function buildSections(input: {
   return sections;
 }
 
+/**
+ * How the old site lays out its addresses: which page is its home page,
+ * and whether every address starts with a language folder such as "/en".
+ */
+export type SiteShape = { home: string; prefix: string };
+
+const LANGUAGE_FOLDER = /^\/[a-z]{2}(-[a-z]{2,4})?$/i;
+
+/**
+ * Many sites send "/" on to another address, such as "/en" or "/home". That
+ * page is the home page. When it is a language folder, the same folder in
+ * front of the other pages is dropped, so "/en/about" becomes "/about".
+ */
+export function siteShape(typedPath: string, reachedPath: string): SiteShape {
+  const language = LANGUAGE_FOLDER.test(reachedPath);
+  const home = typedPath === "/" || language ? reachedPath : "/";
+  return { home, prefix: language ? reachedPath : "" };
+}
+
+/** The address a page of the old site would have without the language folder. */
+export function plainPath(sourcePath: string, shape: SiteShape): string {
+  if (sourcePath === shape.home) return "/";
+  if (shape.prefix && sourcePath.toLowerCase().startsWith(`${shape.prefix.toLowerCase()}/`)) {
+    return sourcePath.slice(shape.prefix.length);
+  }
+  return sourcePath;
+}
+
+/** A page that lists posts has other pages beneath its own address. */
+export function hasPagesBeneath(path: string, known: Iterable<string>): boolean {
+  const start = `${path.replace(/\/+$/, "").toLowerCase()}/`;
+  for (const other of known) if (other.toLowerCase().startsWith(start)) return true;
+  return false;
+}
+
 export type Placement =
   | { kind: "page" | "post"; slug: string; path: string }
   | { skip: string };

@@ -36,9 +36,11 @@ async function redirectOr(path: string): Promise<Route> {
 }
 
 export async function resolveRoute(segments: string[]): Promise<Route> {
-  // Addresses are lower case. Anything else cannot match.
+  // Addresses are lower case. Anything else is sent on: to where a saved
+  // redirect says, or else to the same address in lower case.
   if (segments.some((segment) => segment !== segment.toLowerCase())) {
-    return redirectOr(segments.join("/").toLowerCase());
+    const lower = segments.join("/").toLowerCase();
+    return { kind: "redirect", to: (await findRedirect(`/${lower}`)) ?? `/${lower}` };
   }
   const path = segments.join("/");
   const [first, second, third] = segments;
@@ -47,22 +49,23 @@ export async function resolveRoute(segments: string[]): Promise<Route> {
     if (segments.length === 1) return { kind: "blog" };
     if (second === "category" && segments.length === 3) {
       const category = (await listCategories()).find((c) => c.slug === third);
-      return category ? { kind: "blog", category } : { kind: "not_found" };
+      return category ? { kind: "blog", category } : redirectOr(path);
     }
     if (segments.length === 2) return itemOr("post", second, path);
-    return { kind: "not_found" };
+    // An older site may have kept its posts deeper, as in "/blog/news/a-post".
+    return redirectOr(path);
   }
   if (first === "events") {
     if (segments.length === 1) return { kind: "events" };
-    return segments.length === 2 ? itemOr("event", second, path) : { kind: "not_found" };
+    return segments.length === 2 ? itemOr("event", second, path) : redirectOr(path);
   }
   if (first === "programs") {
     if (segments.length === 1) return { kind: "programs" };
-    return segments.length === 2 ? itemOr("program", second, path) : { kind: "not_found" };
+    return segments.length === 2 ? itemOr("program", second, path) : redirectOr(path);
   }
   if (first === "donate") {
     if (segments.length === 1) return { kind: "donate" };
-    return segments.length === 2 ? itemOr("project", second, path) : { kind: "not_found" };
+    return segments.length === 2 ? itemOr("project", second, path) : redirectOr(path);
   }
 
   const page = await getPublished("page", path);

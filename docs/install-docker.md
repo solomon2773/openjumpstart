@@ -8,6 +8,14 @@ You need:
 - A machine with [Docker](https://docs.docker.com/engine/install/) and its
   Compose plugin. 1 GB of memory is enough for a small site; building the
   site needs about 2 GB.
+- A processor from about 2011 or later. On Intel and AMD machines the picture
+  library needs the "x86-64-v2" level and refuses to start without it. Real
+  hardware has it. A virtual server can be set to imitate an older
+  processor, which hides it. To check, run
+  `grep -c -m1 sse4_2 /proc/cpuinfo`: `1` is fine. If it prints `0`, ask the
+  hosting company, or whoever runs the virtual machines, to change the
+  processor type of the server to "host" or to "x86-64-v2" or newer. The
+  server has to be restarted for that. ARM machines are not affected.
 - A domain name, if the site is to be public.
 
 ## 1. Get the code

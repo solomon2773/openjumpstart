@@ -125,6 +125,13 @@ confirm that the site is yours.
 titles, search descriptions and addresses, and the name, logo, contact
 details and menu.
 
+**Addresses:** pages keep their old addresses where they can. The page
+that the address you typed leads to becomes the home page. If the old site
+kept everything in a language folder, as in `/en/about`, the folder is
+dropped and the page lives at `/about`. Posts move under `/blog`, and a page
+that only listed posts becomes a blog category. Once the copy is published,
+the old addresses redirect to the new ones.
+
 **What is not:** the old design, forms and sign-ups, member-only pages,
 payments, and embedded videos. Pages that are drawn entirely by scripts in
 the browser come out empty and are listed as skipped.

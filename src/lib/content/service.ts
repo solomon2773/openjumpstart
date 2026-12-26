@@ -325,6 +325,30 @@ async function saveVersion(
   return version;
 }
 
+/**
+ * Content copied from another website stays a draft until someone has
+ * proved that the copied site is theirs. See src/lib/import.
+ */
+async function requireProofForCopies(db: Database | Transaction, item: ContentItem): Promise<void> {
+  if (!item.importId) return;
+  const [copy] = await db
+    .select({ sourceUrl: schema.imports.sourceUrl, verifiedAt: schema.imports.verifiedAt })
+    .from(schema.imports)
+    .where(eq(schema.imports.id, item.importId))
+    .limit(1);
+  if (copy && !copy.verifiedAt) {
+    let host = copy.sourceUrl;
+    try {
+      host = new URL(copy.sourceUrl).host;
+    } catch {
+      // Keep the address as it was stored.
+    }
+    throw new ContentError(
+      `This was copied from ${host}. Before it can be published, show that ${host} is yours: open "Copy a site" in the admin screen and follow the steps there.`,
+    );
+  }
+}
+
 async function publishInside(
   tx: Transaction,
   id: string,
@@ -335,6 +359,7 @@ async function publishInside(
   if (!locked) throw new ContentError("That item does not exist.");
   const current = asItem(locked);
   if (current.deletedAt) throw new ContentError("Take this item out of the trash first.");
+  await requireProofForCopies(tx, current);
   // Publishing insists on the fields a finished item needs.
   const data = checkContent(current.type, current.draft, { strict: true, newId: newSectionId });
   const version = await saveVersion(tx, current, data, by, "publish", note);
@@ -385,6 +410,7 @@ export async function schedulePublish(
   await requireCan(actor, "content.publish");
   const current = await loadItem(id);
   if (when) {
+    await requireProofForCopies(getDb(), current);
     if (when.getTime() <= Date.now()) throw new ContentError("Choose a time in the future.");
     checkContent(current.type, current.draft, { strict: true });
   }

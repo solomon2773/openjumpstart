@@ -20,6 +20,12 @@ export const E2E_FAKE_PAYPAL = "http://127.0.0.1:4011";
 export const E2E_FAKE_INDEXNOW = "http://127.0.0.1:4013";
 /** A stand-in AI service for the built-in chat tests. */
 export const E2E_FAKE_AI = "http://127.0.0.1:4012";
+/** A stand-in for an existing website, for the "Copy a site" tests. */
+export const E2E_FAKE_SITE = "http://127.0.0.1:4014";
+/** A second stand-in, built the way the sites of app builders often are. */
+export const E2E_FAKE_SITE_2 = "http://127.0.0.1:4016";
+/** A stand-in for a private service that the copier must never reach. */
+export const E2E_PRIVATE_SERVICE = "http://127.0.0.1:4015";
 /** Uploaded test pictures go to a throwaway folder, emptied before each run. */
 export const E2E_MEDIA_DIR = path.join(os.tmpdir(), "openjumpstart-e2e-media");
 
@@ -63,6 +69,9 @@ export default defineConfig({
       STRIPE_API_BASE: E2E_FAKE_STRIPE,
       PAYPAL_API_BASE: E2E_FAKE_PAYPAL,
       INDEXNOW_ENDPOINT: `${E2E_FAKE_INDEXNOW}/indexnow`,
+      // The copier refuses private addresses. Only these two stand-ins are let through.
+      IMPORT_ALLOW_HOSTS: [E2E_FAKE_SITE, E2E_FAKE_SITE_2].map((site) => new URL(site).host).join(","),
+      IMPORT_PAUSE_MS: "0",
     },
   },
 });

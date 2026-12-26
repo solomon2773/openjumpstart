@@ -22,7 +22,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 async function AdminFrame({ children }: { children: ReactNode }) {
   const user = await requireUser();
 
-  const [draft, publish, design, people, activity, donations, mailingList, settings, chat] = await Promise.all([
+  const [draft, publish, design, people, activity, donations, mailingList, settings, chat, copySite] = await Promise.all([
     userCan(user, "content.draft"),
     userCan(user, "content.publish"),
     userCan(user, "design.edit"),
@@ -32,6 +32,7 @@ async function AdminFrame({ children }: { children: ReactNode }) {
     userCan(user, "mailing_list.view"),
     userCan(user, "settings.manage"),
     userCan(user, "assistant.use"),
+    userCan(user, "site.import"),
   ]);
   const items: NavItem[] = [{ href: "/admin", label: "Dashboard" }];
   if (chat) items.push({ href: "/admin/chat", label: "Chat" });
@@ -65,6 +66,7 @@ async function AdminFrame({ children }: { children: ReactNode }) {
     );
   }
   if (mailingList) items.push({ href: "/admin/subscribers", label: "Mailing list" });
+  if (copySite) items.push({ href: "/admin/import", label: "Copy a site" });
   items.push({ href: "/admin/connect", label: "Connect an assistant" });
   if (people) items.push({ href: "/admin/users", label: "People" });
   items.push({ href: "/admin/permissions", label: "Permission levels" });

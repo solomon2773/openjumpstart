@@ -17,6 +17,7 @@ export const TOOL_LABELS: Record<string, string> = {
   restore_content: "Taking an item out of the trash",
   list_pictures: "Looking through the pictures",
   describe_picture: "Describing a picture",
+  add_picture_from_address: "Adding a picture from a web address",
   list_categories: "Listing blog categories",
   create_category: "Creating a blog category",
   update_category: "Renaming a blog category",

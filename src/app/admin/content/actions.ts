@@ -23,6 +23,7 @@ import {
 } from "@/lib/content/service";
 import { CONTENT_DEFINITIONS, ContentError, isContentType } from "@/lib/content/types";
 import { removeSubscriber } from "@/lib/audience/service";
+import { discardImport, publishImport, startImport, verifyImport } from "@/lib/import/service";
 import { describePicture, removePicture } from "@/lib/media/service";
 import { clearSecret, isSecretName, saveSecret } from "@/lib/secrets";
 import { isSettingsKey } from "@/lib/settings/definitions";
@@ -246,5 +247,50 @@ export async function testAssistant(): Promise<Result> {
       const reason = error instanceof Error ? error.message.slice(0, 200) : "unknown error";
       throw new ContentError(`The service did not answer as expected. It said: ${reason}`);
     }
+  });
+}
+
+/** Starts copying a website from its address, then opens the page that shows how it is going. */
+export async function beginSiteCopy(_previous: Result | undefined, formData: FormData): Promise<Result> {
+  let id = "";
+  const result = await attempt(async () => {
+    const copy = await startImport(await requireActor(), {
+      url: String(formData.get("url") ?? ""),
+      ownsIt: formData.get("ownsIt") === "on",
+      pageLimit: Number(formData.get("pageLimit") ?? 0),
+    });
+    id = copy.id;
+    return "Started.";
+  });
+  if (result.ok && id) redirect(`/admin/import/${id}`);
+  return result;
+}
+
+export async function proveSiteCopy(id: string): Promise<Result> {
+  return attempt(async () => {
+    await verifyImport(await requireActor(), id);
+    return "Thank you. The website is confirmed as yours, and its copies can be published.";
+  });
+}
+
+export async function publishSiteCopy(id: string, _previous: Result | undefined, formData: FormData): Promise<Result> {
+  return attempt(async () => {
+    const { published, problems } = await publishImport(await requireActor(), id, {
+      useDetails: formData.get("useDetails") === "on",
+    });
+    if (problems.length > 0) {
+      throw new ContentError(
+        `Published ${published}. ${problems.length} could not be published and stay drafts.`,
+        [`Published ${published}. ${problems.length} could not be published and stay drafts.`, ...problems],
+      );
+    }
+    return `Published ${published} ${published === 1 ? "page" : "pages"}. They are live now.`;
+  });
+}
+
+export async function discardSiteCopy(id: string): Promise<Result> {
+  return attempt(async () => {
+    const count = await discardImport(await requireActor(), id);
+    return `Moved ${count} ${count === 1 ? "draft" : "drafts"} to the trash.`;
   });
 }

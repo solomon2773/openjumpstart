@@ -191,6 +191,8 @@ export const contentItems = pgTable(
     updatedAt: updatedAt(),
     /** Set when the item is in the trash. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /** Set when the item was copied from another website. See `imports`. */
+    importId: text("import_id"),
   },
   (table) => [
     // One live item per address. Items in the trash do not hold an address.
@@ -348,6 +350,34 @@ export const donations = pgTable(
     index("donations_created_idx").on(table.createdAt),
     index("donations_project_idx").on(table.projectId),
   ],
+);
+
+/**
+ * One run of "copy a site from its address". What was copied arrives as
+ * drafts, and cannot be published until the person proves the copied site
+ * is theirs.
+ */
+export const imports = pgTable(
+  "imports",
+  {
+    id: text("id").primaryKey(),
+    sourceUrl: text("source_url").notNull(),
+    /** "running", "done" or "failed". */
+    status: text("status").notNull().default("running"),
+    /** A short line on what is happening now. */
+    progress: text("progress").notNull().default(""),
+    pageLimit: integer("page_limit").notNull(),
+    /** What was found, copied and skipped. */
+    report: jsonb("report"),
+    /** The code the owner places on the copied site to prove it is theirs. */
+    verifyToken: text("verify_token").notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    createdByUserId: text("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdByEmail: text("created_by_email"),
+    createdAt: createdAt(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [index("imports_created_idx").on(table.createdAt)],
 );
 
 export * from "./schema-oauth";

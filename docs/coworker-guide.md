@@ -23,6 +23,35 @@ an assistant**. For example:
 
 The assistant can only do what your level allows.
 
+## Writing and designing a page
+
+A page is a list of **sections**: a hero at the top, a text, a row of
+cards, a sign-up box and so on. Add, reorder, duplicate or remove them
+under **Sections**.
+
+**Text** is written in a visual editor: what you see while typing is what
+visitors get. The toolbar has headings, bold, italic, underline, highlight,
+text color, lists, quotes, alignment, links, pictures from the library,
+tables and a dividing line. The **HTML** button shows the HTML itself, for
+pasting text from another website or editing it by hand. Scripts and
+anything else that could harm a visitor are removed when the page is shown,
+whatever is typed.
+
+Every section has a **Design of this section** part at the bottom of its
+form:
+
+- **Background**: as designed, white, light, dark, the brand color, or a
+  color of your own. The text turns light or dark so it stays readable.
+- **Alignment**, **Width** and **Space above and below**.
+- **Name for links**: with the name `team`, the link `/about#team` opens
+  the page at that section.
+
+**Design view** shows the page beside its forms. The page on the right
+follows what you type a moment later, before anything is saved. Select a
+section in the page to open its form. **Phone**, **Tablet** and
+**Computer** show the page at those sizes. Nothing reaches visitors until
+you publish.
+
 ## Drafts and publishing
 
 - Everything you change is a **draft** first. Visitors do not see drafts.

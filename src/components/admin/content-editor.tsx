@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
 import {
   type Result,
   changeAddress,
   duplicate,
   moveToTrash,
+  previewUnsaved,
   saveAndPublish,
   saveDraft,
   schedule,
@@ -15,7 +16,7 @@ import {
 } from "@/app/admin/content/actions";
 import { Badge, Button, Card, Notice, buttonClass } from "@/components/ui";
 import { emptyValues } from "@/lib/content/fields";
-import { SECTIONS, type Section, sectionDefinition } from "@/lib/content/sections";
+import { DESIGN_FIELDS, SECTIONS, type Section, type SectionDesign, sectionDefinition } from "@/lib/content/sections";
 import { CONTENT_DEFINITIONS, type ContentData, type ContentType } from "@/lib/content/types";
 import { type CategoryOption, FieldsEditor, type Values } from "./fields-editor";
 
@@ -54,17 +55,24 @@ function newId() {
   return Math.random().toString(36).slice(2, 10);
 }
 
+/** The background a section gets when "Own color" is first chosen. */
+const FIRST_OWN_COLOR = "#f3f4fc";
+
 function SectionsEditor({
   sections,
   onChange,
   categories,
+  open,
+  setOpen,
 }: {
   sections: Section[];
   onChange: (next: Section[]) => void;
   categories: CategoryOption[];
+  /** The section whose form is open, if any. */
+  open: string | null;
+  setOpen: (id: string | null) => void;
 }) {
   const [adding, setAdding] = useState(SECTIONS[0].type);
-  const [open, setOpen] = useState<string | null>(null);
   const move = (from: number, to: number) => {
     const next = [...sections];
     const [section] = next.splice(from, 1);
@@ -86,7 +94,7 @@ function SectionsEditor({
             : "";
         const isOpen = open === section.id;
         return (
-          <Card key={section.id} className="flex flex-col">
+          <Card key={section.id} id={`section-${section.id}`} className="flex scroll-mt-4 flex-col">
             <div className="flex flex-wrap items-center justify-between gap-3 p-4">
               <button
                 type="button"
@@ -122,6 +130,21 @@ function SectionsEditor({
                 </Button>
                 <Button
                   type="button"
+                  variant="outline"
+                  small
+                  onClick={() => {
+                    const copy = { ...structuredClone(section), id: newId() };
+                    const next = [...sections];
+                    next.splice(index + 1, 0, copy);
+                    onChange(next);
+                    setOpen(copy.id);
+                  }}
+                  aria-label={`Duplicate ${name}`}
+                >
+                  Duplicate
+                </Button>
+                <Button
+                  type="button"
                   variant="danger"
                   small
                   onClick={() => onChange(sections.filter((s) => s.id !== section.id))}
@@ -142,6 +165,24 @@ function SectionsEditor({
                     onChange(sections.map((s) => (s.id === section.id ? { ...s, props } : s)))
                   }
                 />
+                <fieldset className="mt-7 border-t border-line-soft pt-5">
+                  <legend className="float-left mb-1 w-full font-display text-lg font-bold">Design of this section</legend>
+                  <p className="clear-both mb-5 text-sm text-muted">
+                    How this one section looks. “As designed” keeps the look this kind of section normally has.
+                  </p>
+                  <FieldsEditor
+                    fields={DESIGN_FIELDS.filter(
+                      (field) => field.key !== "color" || section.design?.background === "custom",
+                    )}
+                    value={{ background: "", align: "", width: "", space: "", anchor: "", ...section.design } as Values}
+                    categories={categories}
+                    onChange={(next) => {
+                      const design = { ...next } as SectionDesign;
+                      if (design.background === "custom" && !design.color) design.color = FIRST_OWN_COLOR;
+                      onChange(sections.map((s) => (s.id === section.id ? { ...s, design } : s)));
+                    }}
+                  />
+                </fieldset>
               </div>
             ) : null}
           </Card>
@@ -183,6 +224,162 @@ function SectionsEditor({
   );
 }
 
+const SCREENS = [
+  { key: "phone", label: "Phone", width: "390px" },
+  { key: "tablet", label: "Tablet", width: "820px" },
+  { key: "computer", label: "Computer", width: "100%" },
+] as const;
+
+/**
+ * The page beside its forms. The preview on the right shows what is in the
+ * forms, saved or not, a moment after each change. A click on a section in
+ * the preview opens that section's form.
+ */
+function DesignView({
+  itemId,
+  data,
+  open,
+  setOpen,
+  onClose,
+  bar,
+  notice,
+  children,
+}: {
+  itemId: string;
+  data: ContentData;
+  open: string | null;
+  setOpen: (id: string | null) => void;
+  onClose: () => void;
+  bar: ReactNode;
+  notice: ReactNode;
+  children: ReactNode;
+}) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [screen, setScreen] = useState<(typeof SCREENS)[number]["key"]>("computer");
+  const [loaded, setLoaded] = useState(false);
+  const [problem, setProblem] = useState<Result>();
+  // The section the preview should show, read by handlers that outlive a render.
+  const shown = useRef(open);
+  useEffect(() => {
+    shown.current = open;
+    if (open) frame.current?.contentWindow?.postMessage({ type: "ojs-show-section", id: open }, window.location.origin);
+  }, [open]);
+
+  // A moment after each change, hand the form's content to the preview.
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(async () => {
+      const outcome = await previewUnsaved(itemId, data);
+      if (!current) return;
+      setProblem(outcome.ok ? undefined : outcome);
+      if (!outcome.ok) return;
+      setLoaded((already) => {
+        if (already) frame.current?.contentWindow?.location.reload();
+        return true;
+      });
+    }, 600);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [itemId, data]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
+      const message = event.data as { type?: string; id?: string } | null;
+      if (message?.type === "ojs-preview-ready" && shown.current) {
+        frame.current?.contentWindow?.postMessage({ type: "ojs-show-section", id: shown.current }, window.location.origin);
+      }
+      if (message?.type === "ojs-section-picked" && typeof message.id === "string") {
+        const id = message.id;
+        setOpen(id);
+        requestAnimationFrame(() => document.getElementById(`section-${id}`)?.scrollIntoView({ block: "start" }));
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
+    };
+    window.addEventListener("message", onMessage);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose, setOpen]);
+
+  // Once, on opening: the page behind stops scrolling and the view takes the focus.
+  useEffect(() => {
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panel.current?.focus();
+    return () => {
+      document.body.style.overflow = before;
+    };
+  }, []);
+
+  return (
+    <div
+      ref={panel}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Design view"
+      className="fixed inset-0 z-50 flex flex-col bg-tint outline-none"
+    >
+      <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-3">
+        <h2 className="mr-auto font-display text-lg font-bold">Design view: {data.title}</h2>
+        <div role="group" aria-label="Screen size of the preview" className="flex gap-1">
+          {SCREENS.map((option) => (
+            <Button
+              key={option.key}
+              type="button"
+              small
+              variant={screen === option.key ? "dark" : "outline"}
+              aria-pressed={screen === option.key}
+              onClick={() => setScreen(option.key)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        {bar}
+        <Button type="button" variant="outline" small onClick={onClose}>
+          Close the design view
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="flex max-h-[50vh] w-full shrink-0 flex-col gap-4 overflow-y-auto border-b border-line bg-surface p-4 lg:max-h-none lg:w-[480px] lg:border-r lg:border-b-0">
+          {notice}
+          {problem && !problem.ok ? (
+            <Notice tone="bad">
+              The preview shows the page from before this problem. {problem.problems?.[0] ?? problem.message}
+            </Notice>
+          ) : null}
+          <p className="text-sm text-muted">
+            The preview shows what is in these forms, saved or not. Select a section in the preview to open its form.
+          </p>
+          {children}
+        </div>
+        <div className="flex min-h-0 flex-1 justify-center overflow-auto p-4">
+          {loaded ? (
+            <iframe
+              ref={frame}
+              title="Preview of this page"
+              src={`/preview/${itemId}?unsaved=1&frame=1`}
+              style={{ width: SCREENS.find((option) => option.key === screen)?.width }}
+              className="h-full max-w-full rounded-control border border-line bg-white shadow-sm"
+            />
+          ) : (
+            <p className="self-center text-muted">Loading the preview…</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ContentEditor({
   item,
   categories,
@@ -200,6 +397,8 @@ export function ContentEditor({
   const [when, setWhen] = useState("");
   const [result, setResult] = useState<Result>();
   const [pending, startTransition] = useTransition();
+  const [open, setOpen] = useState<string | null>(null);
+  const [designing, setDesigning] = useState(false);
 
   // When the saved item changed elsewhere (a rollback, or this form's own
   // save), show what is saved, unless there is unsaved typing to keep.
@@ -266,6 +465,11 @@ export function ContentEditor({
             Publish
           </Button>
         ) : null}
+        {definition.hasSections && can.edit ? (
+          <Button type="button" variant="outline" onClick={() => setDesigning(true)}>
+            Design view
+          </Button>
+        ) : null}
         <a href={`/preview/${item.id}`} target="_blank" className={buttonClass("outline")}>
           Preview the saved draft
         </a>
@@ -287,12 +491,56 @@ export function ContentEditor({
         />
       </Card>
 
-      {definition.hasSections ? (
+      {definition.hasSections && !designing ? (
         <SectionsEditor
           sections={data.sections ?? []}
           categories={categories}
           onChange={(sections) => change({ ...data, sections })}
+          open={open}
+          setOpen={setOpen}
         />
+      ) : null}
+      {definition.hasSections && designing ? (
+        <DesignView
+          itemId={item.id}
+          data={data}
+          open={open}
+          setOpen={setOpen}
+          onClose={() => setDesigning(false)}
+          bar={
+            <>
+              {dirty ? <span className="text-sm text-muted">Unsaved changes</span> : null}
+              <Button
+                type="button"
+                variant="dark"
+                small
+                disabled={pending}
+                onClick={() => run(() => saveDraft(item.id, data), () => setDirty(false))}
+              >
+                Save draft
+              </Button>
+              {can.publish ? (
+                <Button
+                  type="button"
+                  small
+                  disabled={pending}
+                  onClick={() => run(() => saveAndPublish(item.id, data), () => setDirty(false))}
+                >
+                  Publish
+                </Button>
+              ) : null}
+            </>
+          }
+          notice={<ResultNotice result={result} />}
+        >
+          <SectionsEditor
+            sections={data.sections ?? []}
+            categories={categories}
+            onChange={(sections) => change({ ...data, sections })}
+            open={open}
+            setOpen={setOpen}
+          />
+        </DesignView>
       ) : null}
 
       {definition.basePath !== null ? (

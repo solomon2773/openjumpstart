@@ -47,7 +47,7 @@ export function ButtonLink({
 }) {
   if (!href || !label) return null;
   const styles = {
-    dark: "bg-ink text-white hover:bg-body",
+    dark: "bg-ink text-on-ink hover:bg-body",
     outline: "border-[1.5px] border-ink bg-surface text-ink hover:bg-tint",
     accent: "bg-accent text-on-accent hover:brightness-95",
     light: "bg-surface text-ink hover:bg-tint",

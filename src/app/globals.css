@@ -22,6 +22,8 @@
 
   --color-accent: #c8254b;
   --color-on-accent: #ffffff;
+  /* Text on top of the ink color, as on dark buttons. */
+  --color-on-ink: #ffffff;
 
   --color-good: #0b5d3b;
   --color-good-tint: #e3f4ec;
@@ -155,4 +157,130 @@
   .prose hr {
     border-color: var(--color-line);
   }
+  .prose mark {
+    border-radius: 4px;
+    padding: 0.05em 0.25em;
+  }
+  .prose th {
+    background: var(--color-tint);
+    color: var(--color-ink);
+  }
+  .prose li > p + p,
+  .prose td > p + p,
+  .prose th > p + p {
+    margin-top: 0.5em;
+  }
+  /* The visual editor in the admin screen. */
+  .prose.ProseMirror > :first-child {
+    margin-top: 0;
+  }
+  .prose.ProseMirror .selectedCell {
+    background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  }
+  .prose.ProseMirror img.ProseMirror-selectednode {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * The design choices an editor makes for one section of a page: its
+ * background, alignment, width and spacing. A section sits in a wrapper
+ * with the class "sec" that carries the choices as data attributes.
+ *
+ * These rules are outside the layers on purpose, so that they win over the
+ * section's own utility classes.
+ */
+.sec[data-bg] {
+  --sec-accent: var(--color-accent);
+  --sec-on-accent: var(--color-on-accent);
+  --sec-surface: var(--color-surface);
+  --sec-tint: var(--color-tint);
+}
+.sec[data-bg="plain"] > * {
+  background: var(--sec-surface);
+}
+.sec[data-bg="tint"] > * {
+  background: var(--sec-tint);
+  --color-tint: var(--sec-surface);
+}
+.sec[data-bg="dark"] > *,
+.sec[data-bg="custom"][data-ink="light"] > * {
+  --color-ink: #ffffff;
+  --color-on-ink: #14151c;
+  --color-body: #dcdeea;
+  --color-muted: #b6b9c9;
+  --color-line: #3a3d52;
+  --color-line-soft: #2c2e3f;
+  --color-control-line: #9497aa;
+  --color-surface: #1d1f2a;
+  --color-tint: #262836;
+  background: #14151c;
+  color: var(--color-ink);
+}
+.sec[data-bg="accent"] > * {
+  --color-ink: var(--sec-on-accent);
+  --color-on-ink: var(--sec-accent);
+  --color-body: var(--sec-on-accent);
+  --color-muted: var(--sec-on-accent);
+  --color-line: color-mix(in srgb, var(--sec-on-accent) 35%, transparent);
+  --color-line-soft: color-mix(in srgb, var(--sec-on-accent) 22%, transparent);
+  --color-control-line: var(--sec-on-accent);
+  --color-surface: color-mix(in srgb, var(--sec-accent) 86%, #000000);
+  --color-tint: color-mix(in srgb, var(--sec-accent) 86%, #000000);
+  --color-accent: var(--sec-on-accent);
+  --color-on-accent: var(--sec-accent);
+  background: var(--sec-accent);
+  color: var(--color-ink);
+}
+.sec[data-bg="custom"] > * {
+  background: var(--sec-bg);
+}
+.sec[data-bg="custom"][data-ink="light"] > * {
+  --color-surface: color-mix(in srgb, var(--sec-bg) 86%, #ffffff);
+  --color-tint: color-mix(in srgb, var(--sec-bg) 80%, #ffffff);
+  background: var(--sec-bg);
+}
+.sec[data-bg="custom"][data-ink="dark"] > * {
+  --color-tint: color-mix(in srgb, var(--sec-bg) 88%, #000000);
+}
+.sec[data-align="center"] > * > div {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.sec[data-align="center"] > * > div > div {
+  align-items: center;
+  margin-inline: auto;
+}
+.sec[data-align="left"] > * > div {
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+}
+.sec[data-align="left"] > * > div > div {
+  align-items: flex-start;
+}
+.sec[data-width="narrow"] > * > div {
+  max-width: 820px;
+}
+.sec[data-width="normal"] > * > div {
+  max-width: 1200px;
+}
+.sec[data-width="wide"] > * > div {
+  max-width: 1480px;
+}
+.sec[data-space="small"] > * > div {
+  padding-block: 2rem;
+}
+.sec[data-space="normal"] > * > div {
+  padding-block: 4.5rem;
+}
+.sec[data-space="large"] > * > div {
+  padding-block: 8rem;
+}
+/* In the design view, the section being worked on is marked. */
+.sec[data-shown] {
+  outline: 3px solid var(--color-accent);
+  outline-offset: -3px;
 }

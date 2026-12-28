@@ -6,6 +6,8 @@
 import type { Field } from "@/lib/content/fields";
 import { sectionDefinition } from "@/lib/content/sections";
 import { CONTENT_DEFINITIONS, type ContentData, type ContentType } from "@/lib/content/types";
+import { markupToMarkdown } from "@/lib/import/extract";
+import { isHtml, renderMarkdown } from "@/lib/markdown";
 
 const xml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
@@ -59,6 +61,12 @@ export function safeJson(value: unknown): string {
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const absolute = (site: string, src: string) => (src.startsWith("/") ? `${site}${src}` : src);
+
+/** Formatted text as Markdown. Text from the visual editor is stored as HTML and is converted. */
+function asMarkdown(source: string, site: string): string {
+  if (!isHtml(source) || !URL.canParse(site)) return source;
+  return markupToMarkdown(renderMarkdown(source), new URL(site));
+}
 const imageOf = (site: string, value: unknown) => {
   const src = text((value as { src?: unknown } | undefined)?.src);
   return src ? absolute(site, src) : undefined;
@@ -207,7 +215,7 @@ function fieldsToMarkdown(fields: Field[], values: Record<string, unknown>, site
         break;
       }
       case "markdown":
-        if (text(value)) out.push(text(value));
+        if (text(value)) out.push(asMarkdown(text(value), site));
         break;
       case "image": {
         const src = text((value as { src?: unknown } | undefined)?.src);

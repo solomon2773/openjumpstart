@@ -5,6 +5,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -239,6 +240,26 @@ export const redirects = pgTable("redirects", {
   toPath: text("to_path").notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * What a person is typing in the editor right now, before they save it.
+ * The design view shows this beside the form. It is one row per person
+ * and item, replaced on every change, and it is never what visitors see.
+ */
+export const previewDrafts = pgTable(
+  "preview_drafts",
+  {
+    itemId: text("item_id")
+      .notNull()
+      .references(() => contentItems.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    data: jsonb("data").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [primaryKey({ columns: [table.itemId, table.userId] })],
+);
 
 /** Site-wide settings: name and contact details, menus, design. */
 export const siteSettings = pgTable("site_settings", {

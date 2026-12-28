@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { clockToken, isClockToken } from "@/lib/clock";
 import { isSafeHref, isSafeImageSrc } from "@/lib/content/fields";
 import { publicPath, slugProblem, slugify, tidySlug } from "@/lib/content/paths";
 import { searchCheck } from "@/lib/content/search-check";
-import { SECTIONS } from "@/lib/content/sections";
-import { CONTENT_TYPES, ContentError, checkContent, describeContentType } from "@/lib/content/types";
-import { markdownToText, renderMarkdown } from "@/lib/markdown";
+import { SECTIONS, needsLightText } from "@/lib/content/sections";
+import { CONTENT_TYPES, ContentError, checkContent, describeContentType, describeSections } from "@/lib/content/types";
+import { isHtml, markdownToText, renderMarkdown } from "@/lib/markdown";
 
 describe("addresses", () => {
   it("turns titles into tidy addresses", () => {
@@ -138,6 +138,90 @@ describe("formatted text", () => {
   it("makes a short plain summary", () => {
     expect(markdownToText("**Hello** [world](https://example.org)", 50)).toBe("Hello world");
     expect(markdownToText("word ".repeat(100), 40).length).toBeLessThanOrEqual(41);
+  });
+});
+
+describe("text from the visual editor", () => {
+  it("keeps the formatting the editor offers", () => {
+    const html = renderMarkdown(
+      '<h2 style="text-align: center">Our work</h2><p>We <u>teach</u>, <mark style="background-color: #fff3a3">mentor</mark> and <span style="color: #c8254b">fund</span>.</p><table><tbody><tr><th colspan="2"><p>Year</p></th></tr><tr><td><p>2025</p></td><td><p>40</p></td></tr></tbody></table><img src="/media/0123456789abcdef/original.jpg" alt="Students">',
+    );
+    expect(html).toContain('<h2 style="text-align:center">Our work</h2>');
+    expect(html).toContain("<u>teach</u>");
+    expect(html).toContain('<mark style="background-color:#fff3a3">mentor</mark>');
+    expect(html).toContain('<span style="color:#c8254b">fund</span>');
+    expect(html).toContain('<th colspan="2">');
+    expect(html).toContain('<img src="/media/0123456789abcdef/original.jpg" alt="Students"');
+  });
+
+  it("removes what could harm a visitor or break the page", () => {
+    const html = renderMarkdown(
+      '<p style="position: fixed; font-size: 90px; text-align: right" onclick="steal()">Hi<script>steal()</script></p><p><a href="javascript:steal()">link</a><img src="x" onerror="steal()"><iframe src="https://example.com"></iframe><span style="color: url(https://example.com/x)">text</span></p><h1>Second title</h1>',
+    );
+    expect(html).not.toMatch(/script|steal|onclick|onerror|iframe|javascript|position|font-size|url\(/);
+    expect(html).toContain('<p style="text-align:right">Hi</p>');
+    expect(html).toContain("text");
+    // A page has one title, so a typed first-level heading becomes a second-level one.
+    expect(html).toContain("<h2>Second title</h2>");
+  });
+
+  it("gives the same result every time, so pages can be built ahead of visits", () => {
+    // Next.js refuses to pre-build a page whose rendering asks for a random number.
+    const random = vi.spyOn(Math, "random");
+    renderMarkdown('<p style="text-align: center">Hi <span style="color: #c8254b">there</span></p>');
+    expect(random).not.toHaveBeenCalled();
+    random.mockRestore();
+  });
+
+  it("still reads text written as Markdown", () => {
+    expect(renderMarkdown("Some **bold** text.")).toContain("<strong>bold</strong>");
+    expect(isHtml("<p>Hello</p>")).toBe(true);
+    expect(isHtml("  <h2 style=\"text-align: center\">Hello</h2>")).toBe(true);
+    expect(isHtml("Hello <b>there</b>")).toBe(false);
+    expect(isHtml("1 < 2 and 3 > 2")).toBe(false);
+  });
+
+  it("gives its plain text for summaries", () => {
+    expect(markdownToText("<h2>Our work</h2><p>We <strong>teach</strong> &amp; mentor.</p>", 80)).toBe("Our work We teach & mentor.");
+  });
+});
+
+describe("the design of a section", () => {
+  const page = (design: unknown) =>
+    checkContent("page", { title: "Home", sections: [{ id: "a", type: "text", props: { body: "Hello" }, design }] }).sections![0];
+
+  it("keeps the choices that were made and nothing else", () => {
+    expect(page({ background: "dark", align: "center", width: "", space: "large", anchor: "Our Team!" }).design).toEqual({
+      background: "dark",
+      align: "center",
+      space: "large",
+      anchor: "our-team",
+    });
+    expect(page({ background: "", align: "", width: "", space: "", anchor: "" }).design).toBeUndefined();
+    expect(page(undefined).design).toBeUndefined();
+  });
+
+  it("keeps an own color only with the own-color background", () => {
+    expect(page({ background: "custom", color: "#102030" }).design).toEqual({ background: "custom", color: "#102030" });
+    expect(page({ background: "tint", color: "#102030" }).design).toEqual({ background: "tint" });
+  });
+
+  it("refuses a choice that does not exist", () => {
+    expect(() => page({ background: "rainbow" })).toThrow(ContentError);
+    expect(() => page({ background: "custom", color: "red; position: fixed" })).toThrow(ContentError);
+  });
+
+  it("picks light text for dark backgrounds", () => {
+    expect(needsLightText("#14151c")).toBe(true);
+    expect(needsLightText("#c8254b")).toBe(true);
+    expect(needsLightText("#f3f4fc")).toBe(false);
+    expect(needsLightText("#ffd400")).toBe(false);
+    expect(needsLightText("not a color")).toBe(false);
+  });
+
+  it("is described to chat assistants", () => {
+    expect(describeSections()).toContain("## design (optional, on any section)");
+    expect(describeSections()).toContain('- background (one of "", "plain", "tint", "dark", "accent", "custom")');
   });
 });
 

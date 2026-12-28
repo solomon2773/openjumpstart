@@ -106,12 +106,15 @@ export function Select({
 export function Card({
   children,
   className,
+  id,
 }: {
   children: ReactNode;
   className?: string;
+  id?: string;
 }) {
   return (
     <div
+      id={id}
       className={cx(
         "rounded-card border border-line bg-surface",
         className,

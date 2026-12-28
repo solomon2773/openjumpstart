@@ -17,6 +17,7 @@ import {
   restoreItem,
   rollbackItem,
   schedulePublish,
+  stashPreview,
   trashItem,
   unpublishItem,
   updateDraft,
@@ -69,6 +70,21 @@ export async function saveDraft(id: string, data: unknown): Promise<Result> {
     await updateDraft(await requireActor(), id, { data });
     return "Draft saved.";
   });
+}
+
+/**
+ * Stores what is in the form, unsaved, for the design view's preview. It
+ * does not touch the draft, so it does not refresh the admin screens.
+ */
+export async function previewUnsaved(id: string, data: unknown): Promise<Result> {
+  try {
+    await stashPreview(await requireActor(), id, { data });
+    return { ok: true, message: "" };
+  } catch (error) {
+    if (error instanceof ContentError) return { ok: false, message: error.message, problems: error.problems };
+    if (error instanceof NotAllowedError) return { ok: false, message: error.message };
+    throw error;
+  }
 }
 
 export async function saveAndPublish(id: string, data: unknown): Promise<Result> {

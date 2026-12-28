@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { type Field, buildSchema, describeFields } from "./fields";
-import { SECTIONS, type Section, sectionDefinition } from "./sections";
+import { DESIGN_FIELDS, SECTIONS, type Section, type SectionDesign, sectionDefinition } from "./sections";
 
 export const CONTENT_TYPES = ["page", "post", "event", "program", "testimonial", "project"] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
@@ -163,7 +163,26 @@ const sectionEnvelope = z.object({
   id: z.string().min(1).max(64).optional(),
   type: z.string(),
   props: z.record(z.string(), z.unknown()).default({}),
+  design: z.record(z.string(), z.unknown()).optional(),
 });
+
+/** Checks a section's design choices. Choices left "as designed" are not stored. */
+function checkDesign(input: Record<string, unknown> | undefined, where: string, problems: string[]): SectionDesign | undefined {
+  if (!input) return undefined;
+  const parsed = buildSchema(DESIGN_FIELDS).safeParse(input);
+  if (!parsed.success) {
+    problems.push(...problemsOf(parsed.error).map((p) => `${where} design: ${p}`));
+    return undefined;
+  }
+  const design = Object.fromEntries(Object.entries(parsed.data as Record<string, string>).filter(([, value]) => value !== ""));
+  if (design.anchor) {
+    design.anchor = design.anchor.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    if (!design.anchor) delete design.anchor;
+  }
+  if (design.background !== "custom") delete design.color;
+  else if (!design.color) delete design.background;
+  return Object.keys(design).length > 0 ? (design as SectionDesign) : undefined;
+}
 
 function checkSections(input: unknown, strict: boolean, newId: () => string): Section[] {
   const list = z.array(sectionEnvelope).max(60).safeParse(input ?? []);
@@ -190,7 +209,8 @@ function checkSections(input: unknown, strict: boolean, newId: () => string): Se
     let id = raw.id && !seen.has(raw.id) ? raw.id : newId();
     while (seen.has(id)) id = newId();
     seen.add(id);
-    return { id, type: raw.type, props: parsed.data as Record<string, unknown> };
+    const design = checkDesign(raw.design, `Section ${index + 1} (${definition.label})`, problems);
+    return { id, type: raw.type, props: parsed.data as Record<string, unknown>, ...(design ? { design } : {}) };
   });
   if (problems.length > 0) throw new ContentError(problems[0], problems);
   return sections;
@@ -230,15 +250,16 @@ export function describeContentType(type: ContentType): string {
   const lines = [`${definition.label} fields:`, describeFields(definition.fields)];
   if (definition.hasSections) {
     lines.push(
-      '- sections (list): each is {"type": "...", "props": {...}}. Call the section types tool for the list.',
+      '- sections (list): each is {"type": "...", "props": {...}, "design": {...}}. "design" is optional. Call the section types tool for the list.',
     );
   }
   return lines.join("\n");
 }
 
 export function describeSections(): string {
-  return SECTIONS.map(
+  const sections = SECTIONS.map(
     (section) =>
       `## ${section.type}: ${section.label}\n${section.description}\nprops:\n${describeFields(section.fields)}`,
   ).join("\n\n");
+  return `${sections}\n\n## design (optional, on any section)\nSits beside "props". Leave a choice out to keep the section as designed.\n${describeFields(DESIGN_FIELDS)}\n\nText fields marked markdown also accept HTML from the visual editor: p, h2 to h4, strong, em, u, s, mark, lists, links, img, tables, text-align and color styles. Anything else is removed when shown.`;
 }

@@ -46,7 +46,7 @@ export const SECTIONS: SectionDefinition[] = [
   {
     type: "text",
     label: "Text",
-    description: "A heading and formatted text. The text is written in Markdown.",
+    description: "A heading and formatted text: headings, lists, links, pictures and tables.",
     fields: [heading, { kind: "markdown", key: "body", label: "Text", required: true }],
   },
   {
@@ -236,6 +236,88 @@ export const SECTIONS: SectionDefinition[] = [
   },
 ];
 
+/**
+ * Design choices every section offers, on top of its own fields. "As
+ * designed" (an empty value) leaves the section as its kind normally looks.
+ */
+export const DESIGN_FIELDS: Field[] = [
+  {
+    kind: "select",
+    key: "background",
+    label: "Background",
+    options: [
+      { value: "", label: "As designed" },
+      { value: "plain", label: "White" },
+      { value: "tint", label: "Light" },
+      { value: "dark", label: "Dark" },
+      { value: "accent", label: "Brand color" },
+      { value: "custom", label: "Own color" },
+    ],
+  },
+  { kind: "color", key: "color", label: "Own background color", help: "Used when the background is set to Own color. The text turns light or dark to stay readable." },
+  {
+    kind: "select",
+    key: "align",
+    label: "Alignment",
+    options: [
+      { value: "", label: "As designed" },
+      { value: "left", label: "Left" },
+      { value: "center", label: "Centered" },
+    ],
+  },
+  {
+    kind: "select",
+    key: "width",
+    label: "Width",
+    options: [
+      { value: "", label: "As designed" },
+      { value: "narrow", label: "Narrow" },
+      { value: "normal", label: "Normal" },
+      { value: "wide", label: "Wide" },
+    ],
+  },
+  {
+    kind: "select",
+    key: "space",
+    label: "Space above and below",
+    options: [
+      { value: "", label: "As designed" },
+      { value: "small", label: "Tight" },
+      { value: "normal", label: "Normal" },
+      { value: "large", label: "Roomy" },
+    ],
+  },
+  {
+    kind: "text",
+    key: "anchor",
+    label: "Name for links",
+    max: 40,
+    help: "Optional. Lets a link jump straight to this section: with the name team, the link /about#team opens the page at this section.",
+  },
+];
+
+export type SectionDesign = {
+  background?: string;
+  color?: string;
+  align?: string;
+  width?: string;
+  space?: string;
+  anchor?: string;
+};
+
+/** True when a background color is dark enough to need light text on it. */
+export function needsLightText(hex: string): boolean {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!match) return false;
+  const [r, g, b] = [0, 2, 4].map((at) => {
+    const channel = parseInt(match[1].slice(at, at + 2), 16) / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  // The point where white text and near-black text are equally readable.
+  return luminance < 0.18;
+}
+
 const byType = new Map(SECTIONS.map((definition) => [definition.type, definition]));
 
 export function sectionDefinition(type: string): SectionDefinition | undefined {
@@ -247,4 +329,6 @@ export type Section = {
   id: string;
   type: string;
   props: Record<string, unknown>;
+  /** The design choices for this section, if any were made. */
+  design?: SectionDesign;
 };

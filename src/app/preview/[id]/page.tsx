@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { SiteFrame } from "@/components/site/frame";
+import { PreviewBridge } from "@/components/site/preview-bridge";
 import { ItemView } from "@/components/site/views";
 import { requireUser, userCan } from "@/lib/auth/session";
-import { STATUS_LABELS, getItem, statusOf } from "@/lib/content/service";
+import { STATUS_LABELS, getItem, readPreview, statusOf } from "@/lib/content/service";
 import { CONTENT_DEFINITIONS } from "@/lib/content/types";
 
 export const metadata: Metadata = {
@@ -12,34 +13,48 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Shows a draft exactly as visitors would see it. Signed-in people only. */
-export default function PreviewPage({ params }: { params: Promise<{ id: string }> }) {
+type Search = Promise<{ unsaved?: string; frame?: string }>;
+
+/**
+ * Shows a draft exactly as visitors would see it. Signed-in people only.
+ *
+ * With "?unsaved=1" it shows what the person has typed but not saved yet,
+ * and with "?frame=1" it is the preview inside the design view.
+ */
+export default function PreviewPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Search }) {
   return (
     <Suspense fallback={<p className="p-8 text-muted">Loading the preview…</p>}>
-      <Preview params={params} />
+      <Preview params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Preview({ params }: { params: Promise<{ id: string }> }) {
+async function Preview({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Search }) {
   const user = await requireUser();
   if (!(await userCan(user, "content.draft"))) notFound();
   const item = await getItem((await params).id);
   if (!item) notFound();
+  const search = await searchParams;
+  const unsaved = search.unsaved ? await readPreview(user.id, item.id) : null;
+  const framed = Boolean(search.frame);
   return (
     <>
-      <p className="bg-warn-tint px-6 py-2.5 text-center text-sm font-semibold text-warn">
-        Preview of the draft {CONTENT_DEFINITIONS[item.type].label.toLowerCase()} “{item.title}”.{" "}
-        {STATUS_LABELS[statusOf(item)]}. Visitors cannot see this.{" "}
-        <a href={`/admin/content/${item.type}/${item.id}`} className="underline">
-          Back to editing
-        </a>
-      </p>
+      {framed ? (
+        <PreviewBridge />
+      ) : (
+        <p className="bg-warn-tint px-6 py-2.5 text-center text-sm font-semibold text-warn">
+          Preview of the draft {CONTENT_DEFINITIONS[item.type].label.toLowerCase()} “{item.title}”.{" "}
+          {STATUS_LABELS[statusOf(item)]}. Visitors cannot see this.{" "}
+          <a href={`/admin/content/${item.type}/${item.id}`} className="underline">
+            Back to editing
+          </a>
+        </p>
+      )}
       <SiteFrame>
         <ItemView
           type={item.type}
           slug={item.slug}
-          data={item.draft}
+          data={unsaved ?? item.draft}
           publishedAt={(item.publishedAt ?? item.updatedAt).toISOString()}
         />
       </SiteFrame>

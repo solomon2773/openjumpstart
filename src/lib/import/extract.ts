@@ -99,6 +99,14 @@ function absolute(link: string | undefined, base: URL): string | null {
   }
 }
 
+/**
+ * Turns a piece of HTML, such as text written in the visual editor, into
+ * Markdown. Used for the Markdown copies of pages that AI search reads.
+ */
+export function markupToMarkdown(markup: string, base: URL): string {
+  return htmlToMarkdown(parse(markup), base);
+}
+
 /** The best address for a picture, also when the page loads pictures lazily. */
 function pictureAddress(img: Element, base: URL): string | null {
   const fromSet = (img.attribs.srcset ?? img.attribs["data-srcset"] ?? "").split(",").map((entry) => entry.trim().split(/\s+/)[0]).filter(Boolean).at(-1);

@@ -236,6 +236,35 @@ export async function updateDraft(
 }
 
 /**
+ * Keeps what a person is typing, unsaved, so the design view can show it
+ * beside the form. Nothing else reads it: the draft, the history and the
+ * live page stay as they are until the person saves.
+ */
+export async function stashPreview(actor: Actor, id: string, input: { data: unknown }): Promise<void> {
+  const current = await loadItem(id);
+  if (current.deletedAt) throw new ContentError("Take this item out of the trash first.");
+  await requireEdit(actor, current);
+  const data = checkContent(current.type, input.data, { newId: newSectionId });
+  await getDb()
+    .insert(schema.previewDrafts)
+    .values({ itemId: id, userId: actor.id, data })
+    .onConflictDoUpdate({
+      target: [schema.previewDrafts.itemId, schema.previewDrafts.userId],
+      set: { data, updatedAt: new Date() },
+    });
+}
+
+/** The unsaved text one person is working on, if they have any for this item. */
+export async function readPreview(userId: string, id: string): Promise<ContentData | null> {
+  const [row] = await getDb()
+    .select({ data: schema.previewDrafts.data })
+    .from(schema.previewDrafts)
+    .where(and(eq(schema.previewDrafts.itemId, id), eq(schema.previewDrafts.userId, userId)))
+    .limit(1);
+  return (row?.data as ContentData | undefined) ?? null;
+}
+
+/**
  * Changes an item's address. If the item is live, the change shows at once
  * and the old address starts redirecting to the new one, so this needs
  * permission to publish.

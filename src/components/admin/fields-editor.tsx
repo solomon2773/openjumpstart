@@ -6,6 +6,7 @@ import type { Field } from "@/lib/content/fields";
 import { emptyValues } from "@/lib/content/fields";
 import { Button, cx } from "@/components/ui";
 import { PictureChooser } from "./media";
+import { RichText } from "./rich-text";
 
 /**
  * Builds a form from a list of fields. Used for page sections, for every
@@ -152,22 +153,30 @@ function FieldInput({
           />
         </Labelled>
       );
-    case "longtext":
     case "markdown":
+      return (
+        <RichText
+          label={
+            <>
+              {field.label}
+              {field.required ? <span className="font-normal text-muted"> (needed to publish)</span> : null}
+            </>
+          }
+          hint={field.help}
+          value={str}
+          onChange={onChange}
+        />
+      );
+    case "longtext":
       return (
         <Labelled id={id} field={field}>
           <textarea
             id={id}
             value={str}
-            rows={field.kind === "markdown" ? 12 : 3}
+            rows={3}
             onChange={(e) => onChange(e.target.value)}
-            className={cx(inputClass, field.kind === "markdown" && "font-mono text-[15px]")}
+            className={inputClass}
           />
-          {field.kind === "markdown" ? (
-            <p className="text-sm text-muted">
-              Formatting: **bold**, *italic*, ## Heading, - list item, [link text](https://…).
-            </p>
-          ) : null}
         </Labelled>
       );
     case "image": {

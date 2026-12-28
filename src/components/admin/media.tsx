@@ -162,7 +162,16 @@ export function MediaCard({
 }
 
 /** A window for choosing a picture from the library, or uploading a new one. */
-export function PictureChooser({ onPick }: { onPick: (picture: Picked) => void }) {
+export function PictureChooser({
+  onPick,
+  label = "Choose from the library",
+  buttonClassName,
+}: {
+  onPick: (picture: Picked) => void;
+  label?: string;
+  /** For a button that sits in a toolbar and should look like its neighbors. */
+  buttonClassName?: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<Picked[] | null>(null);
   const [search, setSearch] = useState("");
@@ -188,6 +197,10 @@ export function PictureChooser({ onPick }: { onPick: (picture: Picked) => void }
     dialog.current?.close();
     setOpen(false);
   };
+  const show = () => {
+    setOpen(true);
+    dialog.current?.showModal();
+  };
   const pick = (picture: Picked) => {
     onPick(picture);
     close();
@@ -195,17 +208,15 @@ export function PictureChooser({ onPick }: { onPick: (picture: Picked) => void }
 
   return (
     <>
-      <Button
-        type="button"
-        small
-        variant="outline"
-        onClick={() => {
-          setOpen(true);
-          dialog.current?.showModal();
-        }}
-      >
-        Choose from the library
-      </Button>
+      {buttonClassName ? (
+        <button type="button" className={buttonClassName} onClick={show}>
+          {label}
+        </button>
+      ) : (
+        <Button type="button" small variant="outline" onClick={show}>
+          {label}
+        </Button>
+      )}
       <dialog
         ref={dialog}
         onClose={() => setOpen(false)}

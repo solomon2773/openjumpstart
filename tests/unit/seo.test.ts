@@ -87,6 +87,22 @@ describe("files for search engines", () => {
 });
 
 describe("Markdown versions for AI assistants", () => {
+  it("turns text from the visual editor back into Markdown", () => {
+    const markdown = itemMarkdown({
+      site, type: "page", url: `${site}/work`,
+      data: {
+        title: "Our work",
+        sections: [
+          { id: "a", type: "text", props: { body: '<h2 style="text-align: center">What we do</h2><p>We <strong>teach</strong> and <a href="/donate">raise money</a>.</p><ul><li><p>Coding</p></li><li><p>Mentoring</p></li></ul>' } },
+        ],
+      },
+    });
+    expect(markdown).toContain("## What we do");
+    expect(markdown).toContain("We **teach** and [raise money](https://example.org/donate).");
+    expect(markdown).toContain("- Coding\n- Mentoring");
+    expect(markdown).not.toContain("<p>");
+  });
+
   it("turns a page into plain Markdown, with full links", () => {
     const markdown = itemMarkdown({
       site, type: "page", url: `${site}/about`,

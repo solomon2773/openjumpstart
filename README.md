@@ -14,6 +14,10 @@ Apache 2.0 license.
   testimonials and donation projects. Everything is a draft until it is
   published, every published version is kept, and any version can be
   restored.
+- **A visual editor and a design view.** Text is written the way it will
+  look, with an HTML view for people who want it. Each section of a page
+  has its own background, alignment, width and spacing, and the design
+  view shows the page beside its forms as you type.
 - **Editing by chat.** People connect their own assistant (Claude, ChatGPT
   or any other that supports MCP) and ask it to make changes. There is also
   a built-in chat that works with OpenAI, Anthropic, Google, Amazon Bedrock,

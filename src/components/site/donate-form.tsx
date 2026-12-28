@@ -6,7 +6,7 @@ import { useId, useState } from "react";
 type Project = { slug: string; title: string };
 
 const choice =
-  "flex min-h-12 cursor-pointer items-center justify-center rounded-control border-[1.5px] border-control-line bg-surface px-5 font-semibold has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink";
+  "flex min-h-12 cursor-pointer items-center justify-center rounded-control border-[1.5px] border-control-line bg-surface px-5 font-semibold has-checked:border-ink has-checked:bg-ink has-checked:text-on-ink has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink";
 const input =
   "min-h-12 w-full rounded-control border-[1.5px] border-control-line bg-surface px-3.5 py-2.5 text-base text-ink placeholder:text-muted";
 const payButton =

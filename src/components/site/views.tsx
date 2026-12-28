@@ -216,7 +216,7 @@ export async function BlogIndex({
             <Link
               href="/blog"
               aria-current={category ? undefined : "page"}
-              className={`${chip} ${category ? "border-line bg-surface" : "border-ink bg-ink text-white"}`}
+              className={`${chip} ${category ? "border-line bg-surface" : "border-ink bg-ink text-on-ink"}`}
             >
               All posts
             </Link>
@@ -225,7 +225,7 @@ export async function BlogIndex({
                 key={c.slug}
                 href={`/blog/category/${c.slug}`}
                 aria-current={category?.slug === c.slug ? "page" : undefined}
-                className={`${chip} ${category?.slug === c.slug ? "border-ink bg-ink text-white" : "border-line bg-surface"}`}
+                className={`${chip} ${category?.slug === c.slug ? "border-ink bg-ink text-on-ink" : "border-line bg-surface"}`}
               >
                 {c.name}
               </Link>

@@ -1,6 +1,6 @@
  
 import { Picture } from "./picture";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { ImageValue } from "@/lib/content/fields";
 import {
   type PublicItem,
@@ -8,7 +8,7 @@ import {
   listPublished,
   listUpcomingEvents,
 } from "@/lib/content/public";
-import type { Section } from "@/lib/content/sections";
+import { type Section, needsLightText } from "@/lib/content/sections";
 import { DonateSection, NewsletterSection } from "./forms";
 import { SmartLink, container } from "./frame";
 import { Band, ButtonLink, SectionHeading, cardBox, cardGrid, displayHeading } from "./parts";
@@ -152,7 +152,7 @@ function CallToAction({ props }: { props: Props }) {
   const tone = text(props.tone) || "accent";
   const colors = {
     accent: "bg-accent text-on-accent",
-    dark: "bg-ink text-white",
+    dark: "bg-ink text-on-ink",
     tint: "bg-tint text-ink",
   }[tone as "accent" | "dark" | "tint"] ?? "bg-accent text-on-accent";
   return (
@@ -351,6 +351,24 @@ export function RenderSections({ sections }: { sections: Section[] }) {
   return sections.map((section) => {
     const Component = COMPONENTS[section.type];
     // A section type this version does not know is skipped, not an error.
-    return Component ? <Component key={section.id} props={section.props} /> : null;
+    if (!Component) return null;
+    const design = section.design ?? {};
+    const custom = design.background === "custom" && /^#[0-9a-f]{6}$/i.test(design.color ?? "");
+    return (
+      <div
+        key={section.id}
+        id={design.anchor || undefined}
+        className="sec scroll-mt-24"
+        data-section={section.id}
+        data-bg={custom || (design.background && design.background !== "custom") ? design.background : undefined}
+        data-ink={custom ? (needsLightText(design.color!) ? "light" : "dark") : undefined}
+        data-align={design.align || undefined}
+        data-width={design.width || undefined}
+        data-space={design.space || undefined}
+        style={custom ? ({ "--sec-bg": design.color } as CSSProperties) : undefined}
+      >
+        <Component props={section.props} />
+      </div>
+    );
   });
 }

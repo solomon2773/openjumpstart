@@ -87,7 +87,14 @@ test("a page that is not finished cannot be published", async () => {
   await expect(page.getByRole("alert").filter({ hasText: "Text is needed." })).toBeVisible();
   expect((await page.request.get("/about-us")).status()).toBe(404);
 
-  await visible(page.getByLabel(/^Text/)).fill("We are a **test** organization.");
+  // The text is written in the visual editor: bold comes from its toolbar.
+  const text = visible(page.getByRole("textbox", { name: /^Text/ }));
+  await text.click();
+  await text.pressSequentially("We are a ");
+  await visible(page.getByRole("button", { name: "Bold" })).click();
+  await text.pressSequentially("test");
+  await visible(page.getByRole("button", { name: "Bold" })).click();
+  await text.pressSequentially(" organization.");
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expectNotice(page, "Published. This is version 1.");
   await page.goto("/about-us");
@@ -129,7 +136,7 @@ test("blog posts are grouped by categories that editors create", async () => {
 
   await createDraft(page, "Blog posts", "Our first post");
   await page.getByLabel("News").check();
-  await visible(page.getByLabel(/^Text/)).fill("Hello from the blog.");
+  await visible(page.getByRole("textbox", { name: /^Text/ })).fill("Hello from the blog.");
   await visible(page.getByLabel("Search description")).fill(
     "The first post on the test site, written by the automatic tests.",
   );

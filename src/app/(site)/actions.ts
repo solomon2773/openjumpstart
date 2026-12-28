@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { createLimiter } from "@/lib/audience/rules";
 import { subscribe, unsubscribeByToken } from "@/lib/audience/service";
 import { ContentError } from "@/lib/content/types";
+import { wordsFor } from "@/lib/site/words";
 
 /** Actions a visitor can take on the public site, without signing in. */
 
@@ -21,11 +22,13 @@ async function visitorKey(): Promise<string> {
 }
 
 export async function joinMailingList(_previous: VisitorResult, formData: FormData): Promise<VisitorResult> {
-  const thanks = { ok: true, message: "Thank you. You are on the list." };
+  // The form says which language its page is in. Anything else typed there just gives English.
+  const words = wordsFor(String(formData.get("language") ?? "").slice(0, 12));
+  const thanks = { ok: true, message: words.onTheList };
   // A field people never see. Only automated form-fillers complete it.
   if (String(formData.get("website") ?? "") !== "") return thanks;
   if (!allowSignUp(await visitorKey())) {
-    return { ok: false, message: "Too many sign-ups from here just now. Please try again in a few minutes." };
+    return { ok: false, message: words.tooManySignUps };
   }
   try {
     await subscribe({

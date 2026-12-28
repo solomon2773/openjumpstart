@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { type LanguagePlan, localHref, prefixOf } from "./languages";
+import { type Words, wordsFor } from "./words";
 
 /**
  * The language of the page being drawn.
@@ -39,4 +40,9 @@ export function siteLanguage(): Current {
 export function local(href: string): string {
   const current = store();
   return localHref(href, current.prefix, current.plan ?? undefined);
+}
+
+/** The site's own words, such as "Learn more", in the language of the page being drawn. */
+export function words(): Words {
+  return wordsFor(store().locale);
 }

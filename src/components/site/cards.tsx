@@ -4,7 +4,8 @@ import type { ImageValue } from "@/lib/content/fields";
 import { SmartLink } from "./frame";
 import { type PublicItem, getPublicSettings } from "@/lib/content/public";
 import { publicPath } from "@/lib/content/paths";
-import { siteLanguage } from "@/lib/site/locale";
+import { siteLanguage, words } from "@/lib/site/locale";
+import { fill } from "@/lib/site/words";
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const image = (value: unknown): ImageValue => {
@@ -107,7 +108,9 @@ export function ProgramCard({ program }: { program: PublicItem }) {
         </h3>
         {program.data.description ? <p className="text-body">{program.data.description}</p> : null}
         <SmartLink href={href} className="mt-auto pt-2 font-semibold underline">
-          Learn more<span className="sr-only"> about {program.data.title}</span>
+          {/* Read out as "Learn more about …", in the word order of the page's language. */}
+          <span aria-hidden="true">{words().learnMore}</span>
+          <span className="sr-only">{fill(words().learnMoreAbout, { title: program.data.title })}</span>
         </SmartLink>
       </div>
     </article>
@@ -150,11 +153,12 @@ export function TestimonialCard({
 export async function ContactDetails() {
   const site = await getPublicSettings("site", siteLanguage().locale || undefined);
   if (!site.email && !site.phone && !site.address) return null;
+  const w = words();
   return (
     <dl className="grid gap-4 sm:grid-cols-3">
       {site.email ? (
         <div>
-          <dt className="text-sm font-semibold text-muted">Email</dt>
+          <dt className="text-sm font-semibold text-muted">{w.email}</dt>
           <dd>
             <a href={`mailto:${site.email}`} className="font-medium underline">
               {site.email}
@@ -164,13 +168,13 @@ export async function ContactDetails() {
       ) : null}
       {site.phone ? (
         <div>
-          <dt className="text-sm font-semibold text-muted">Phone</dt>
+          <dt className="text-sm font-semibold text-muted">{w.phone}</dt>
           <dd>{site.phone}</dd>
         </div>
       ) : null}
       {site.address ? (
         <div>
-          <dt className="text-sm font-semibold text-muted">Address</dt>
+          <dt className="text-sm font-semibold text-muted">{w.address}</dt>
           <dd className="whitespace-pre-line">{site.address}</dd>
         </div>
       ) : null}

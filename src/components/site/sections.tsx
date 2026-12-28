@@ -9,7 +9,7 @@ import {
   listUpcomingEvents,
 } from "@/lib/content/public";
 import { type Section, needsLightText } from "@/lib/content/sections";
-import { siteLanguage } from "@/lib/site/locale";
+import { siteLanguage, words } from "@/lib/site/locale";
 
 /** The language whose content the page lists. Undefined lists every language. */
 const shown = () => siteLanguage().locale || undefined;
@@ -266,8 +266,8 @@ async function Posts({ props }: { props: Props }) {
     <Listing
       heading={text(props.heading)}
       items={posts}
-      empty="No posts yet."
-      more={{ href: category ? `/blog/category/${category}` : "/blog", label: "All posts" }}
+      empty={words().noPosts}
+      more={{ href: category ? `/blog/category/${category}` : "/blog", label: words().allPosts }}
       render={(post) => <PostCard key={post.id} post={post} />}
     />
   );
@@ -279,8 +279,8 @@ async function Events({ props }: { props: Props }) {
     <Listing
       heading={text(props.heading)}
       items={events}
-      empty="No upcoming events right now."
-      more={{ href: "/events", label: "All events" }}
+      empty={words().noUpcoming}
+      more={{ href: "/events", label: words().allEvents }}
       render={(event) => <EventCard key={event.id} event={event} />}
     />
   );
@@ -296,7 +296,7 @@ async function Programs({ props }: { props: Props }) {
       heading={text(props.heading)}
       intro={text(props.intro)}
       items={programs}
-      empty="Programs will appear here."
+      empty={words().noPrograms}
       render={(program) => <ProgramCard key={program.id} program={program} />}
     />
   );
@@ -309,7 +309,7 @@ async function Testimonials({ props }: { props: Props }) {
       tone="tint"
       heading={text(props.heading)}
       items={testimonials}
-      empty="Testimonials will appear here."
+      empty={words().noTestimonials}
       render={(item) => (
         <TestimonialCard
           key={item.id}

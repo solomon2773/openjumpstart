@@ -256,7 +256,8 @@ test("the assistant adds a language and translates a page into it", async () => 
   await callTool(ownerPage, ownerToken, "publish_content", { id: translation.id });
   await ownerPage.goto("/es/volunteer");
   await expect(ownerPage.getByRole("heading", { level: 1 })).toHaveText("Sé voluntario");
-  await ownerPage.getByRole("navigation", { name: "Language" }).getByRole("link", { name: "English", exact: true }).click();
+  // On the Spanish page the switcher is named in Spanish.
+  await ownerPage.getByRole("navigation", { name: "Idioma" }).getByRole("link", { name: "English", exact: true }).click();
   await expect(ownerPage).toHaveURL(/\/en\/volunteer$/);
   await expect(ownerPage.getByRole("heading", { level: 1 })).toHaveText("Volunteer with us");
 

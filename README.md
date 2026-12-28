@@ -22,7 +22,9 @@ Apache 2.0 license.
   address starts with the language code, as in `/en/about` and `/es/about`.
   Each page, post and event is written in one language and translated from
   its editing page or by chat. Visitors switch between the versions, menus
-  can differ by language, and search engines are told which is which.
+  can differ by language, and search engines are told which is which. The
+  site's own words come in English, Spanish, French and Chinese, and a new
+  language is one small file (`src/lib/site/words`).
 - **Editing by chat.** People connect their own assistant (Claude, ChatGPT
   or any other that supports MCP) and ask it to make changes. There is also
   a built-in chat that works with OpenAI, Anthropic, Google, Amazon Bedrock,

@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useActionState, useId } from "react";
 import { type VisitorResult, joinMailingList, leaveMailingList } from "@/app/(site)/actions";
+import type { Words } from "@/lib/site/words/en";
 
 const input =
   "min-h-12 w-full rounded-control border-[1.5px] border-control-line bg-surface px-3.5 py-2.5 text-base text-ink placeholder:text-muted";
@@ -22,7 +23,16 @@ function Outcome({ state }: { state: VisitorResult }) {
 }
 
 /** The box where a visitor joins the mailing list. */
-export function NewsletterForm({ buttonLabel }: { buttonLabel: string }) {
+export function NewsletterForm({
+  buttonLabel,
+  language,
+  words,
+}: {
+  buttonLabel: string;
+  /** The language of the page, so the answer comes back in it. */
+  language: string;
+  words: Pick<Words, "yourEmail" | "signingUp" | "newsNote">;
+}) {
   const [state, action, pending] = useActionState<VisitorResult, FormData>(joinMailingList, undefined);
   const id = useId();
   const pathname = usePathname();
@@ -30,6 +40,7 @@ export function NewsletterForm({ buttonLabel }: { buttonLabel: string }) {
   return (
     <form action={action} className="flex max-w-xl flex-col gap-3">
       <input type="hidden" name="source" value={pathname} />
+      <input type="hidden" name="language" value={language} />
       {/* Hidden from people; automated form-fillers complete it and are ignored. */}
       <div aria-hidden="true" className="absolute -left-[9999px]">
         <label>
@@ -38,7 +49,7 @@ export function NewsletterForm({ buttonLabel }: { buttonLabel: string }) {
         </label>
       </div>
       <label htmlFor={id} className="text-[15px] font-semibold">
-        Your email address
+        {words.yourEmail}
       </label>
       <div className="flex flex-wrap gap-3">
         <input
@@ -52,10 +63,10 @@ export function NewsletterForm({ buttonLabel }: { buttonLabel: string }) {
           className={`${input} min-w-56 flex-1`}
         />
         <button type="submit" disabled={pending} className={button}>
-          {pending ? "Signing up…" : buttonLabel}
+          {pending ? words.signingUp : buttonLabel}
         </button>
       </div>
-      <p className="text-sm text-muted">We only use it to send you our news. You can leave the list at any time.</p>
+      <p className="text-sm text-muted">{words.newsNote}</p>
       <Outcome state={state} />
     </form>
   );

@@ -15,7 +15,8 @@ import { SmartLink, container } from "./frame";
 import { Band, ButtonLink, cardGrid, displayHeading } from "./parts";
 import { Prose } from "./prose";
 import { RenderSections } from "./sections";
-import { siteLanguage } from "@/lib/site/locale";
+import { siteLanguage, words } from "@/lib/site/locale";
+import { fill } from "@/lib/site/words";
 
 /** The language whose content the page lists. Undefined lists every language. */
 const shown = () => siteLanguage().locale || undefined;
@@ -105,28 +106,26 @@ async function PostView({ data, publishedAt }: { data: ContentData; publishedAt:
 function EventView({ data }: { data: ContentData }) {
   const starts = formatDateTime(text(data.startsAt));
   const ends = formatDateTime(text(data.endsAt));
+  const w = words();
   return (
     <article>
-      <TitleBand title={data.title} lead={data.description} eyebrow="Event" />
+      <TitleBand title={data.title} lead={data.description} eyebrow={w.event} />
       <Article data={data}>
         <dl className="grid gap-4 rounded-card border border-line p-6 sm:grid-cols-2">
           <div>
-            <dt className="text-sm font-semibold text-muted">When</dt>
-            <dd className="font-medium">
-              {starts}
-              {ends ? ` to ${ends}` : ""}
-            </dd>
+            <dt className="text-sm font-semibold text-muted">{w.when}</dt>
+            <dd className="font-medium">{ends ? fill(w.fromTo, { from: starts, to: ends }) : starts}</dd>
           </div>
           {text(data.location) ? (
             <div>
-              <dt className="text-sm font-semibold text-muted">Where</dt>
+              <dt className="text-sm font-semibold text-muted">{w.where}</dt>
               <dd className="font-medium">{text(data.location)}</dd>
             </div>
           ) : null}
           <div className="sm:col-span-2">
             <ButtonLink
               href={text(data.signupHref)}
-              label={text(data.signupLabel) || "Sign up"}
+              label={text(data.signupLabel) || w.signUp}
               variant="accent"
             />
           </div>
@@ -139,13 +138,14 @@ function EventView({ data }: { data: ContentData }) {
 function ProjectView({ data, slug }: { data: ContentData; slug: string }) {
   const goal = typeof data.goal === "number" ? data.goal : 0;
   const raisedElsewhere = typeof data.raisedElsewhere === "number" ? data.raisedElsewhere : 0;
+  const w = words();
   return (
     <article>
-      <TitleBand title={data.title} lead={data.description} eyebrow="Donation project" />
+      <TitleBand title={data.title} lead={data.description} eyebrow={w.donationProject} />
       <Article data={data}>
         <div className="flex flex-col gap-6 rounded-card border border-line p-6">
           <ProjectProgress slug={slug} goal={goal} raisedElsewhere={raisedElsewhere} />
-          <h2 className="font-display text-2xl font-bold">Give to this project</h2>
+          <h2 className="font-display text-2xl font-bold">{w.giveToProject}</h2>
           <GiveBox project={slug} />
         </div>
       </Article>
@@ -186,7 +186,7 @@ export function ItemView({
     case "program":
       return (
         <article>
-          <TitleBand title={data.title} lead={data.description} eyebrow="Program" />
+          <TitleBand title={data.title} lead={data.description} eyebrow={words().program} />
           <Article data={data} />
         </article>
       );
@@ -206,22 +206,23 @@ export async function BlogIndex({
   // A category shows up once it has a post that is live.
   const categories = everyCategory.filter((c) => c.slug === category?.slug || inCategory(c.slug).length > 0);
   const chip = "rounded-full border px-4 py-1.5 text-sm font-semibold";
+  const w = words();
   return (
     <>
       <TitleBand
-        title={category ? category.name : "Blog"}
+        title={category ? category.name : w.blog}
         lead={category?.description}
-        eyebrow={category ? "Blog category" : undefined}
+        eyebrow={category ? w.blogCategory : undefined}
       />
       <Band>
         {categories.length > 0 ? (
-          <nav aria-label="Blog categories" className="flex flex-wrap gap-2">
+          <nav aria-label={w.blogCategories} className="flex flex-wrap gap-2">
             <SmartLink
               href="/blog"
               current={!category}
               className={`${chip} ${category ? "border-line bg-surface" : "border-ink bg-ink text-on-ink"}`}
             >
-              All posts
+              {w.allPosts}
             </SmartLink>
             {categories.map((c) => (
               <SmartLink
@@ -236,7 +237,7 @@ export async function BlogIndex({
           </nav>
         ) : null}
         {posts.length === 0 ? (
-          <p className="text-muted">No posts here yet.</p>
+          <p className="text-muted">{w.noPostsHere}</p>
         ) : (
           <div className={cardGrid}>
             {posts.map((post) => (
@@ -251,13 +252,14 @@ export async function BlogIndex({
 
 export async function EventsIndex() {
   const [upcoming, past] = await Promise.all([listUpcomingEvents(shown()), listPastEvents(shown())]);
+  const w = words();
   return (
     <>
-      <TitleBand title="Events" />
+      <TitleBand title={w.events} />
       <Band>
-        <h2 className={displayHeading}>Upcoming</h2>
+        <h2 className={displayHeading}>{w.upcoming}</h2>
         {upcoming.length === 0 ? (
-          <p className="text-muted">No upcoming events right now. Please check back soon.</p>
+          <p className="text-muted">{w.noUpcomingLong}</p>
         ) : (
           <div className={cardGrid}>
             {upcoming.map((event) => (
@@ -268,7 +270,7 @@ export async function EventsIndex() {
       </Band>
       {past.length > 0 ? (
         <Band tone="tint">
-          <h2 className={displayHeading}>Past events</h2>
+          <h2 className={displayHeading}>{w.pastEvents}</h2>
           <div className={cardGrid}>
             {past.slice(0, 12).map((event) => (
               <EventCard key={event.id} event={event} />
@@ -286,10 +288,10 @@ export async function ProgramsIndex() {
   );
   return (
     <>
-      <TitleBand title="Programs" />
+      <TitleBand title={words().programs} />
       <Band>
         {programs.length === 0 ? (
-          <p className="text-muted">Programs will appear here.</p>
+          <p className="text-muted">{words().noPrograms}</p>
         ) : (
           <div className={cardGrid}>
             {programs.map((program) => (

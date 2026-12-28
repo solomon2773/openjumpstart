@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { getDonationInfo, getPublicSettings, listPublished } from "@/lib/content/public";
 import { formatMoney, progress } from "@/lib/donations/rules";
-import { siteLanguage } from "@/lib/site/locale";
+import { siteLanguage, words } from "@/lib/site/locale";
+import { fill } from "@/lib/site/words";
 import { DonateForm } from "./donate-form";
 import { SmartLink, container } from "./frame";
 import { Band, ButtonLink, SectionHeading, cardBox, cardGrid } from "./parts";
@@ -26,14 +27,17 @@ export async function ProjectProgress({
   return (
     <div className="flex flex-col gap-2">
       <p className="font-medium">
-        {formatMoney(raised, currency, true)} raised of {formatMoney(Math.round(goal * 100), currency, true)}
+        {fill(words().raisedOf, {
+          raised: formatMoney(raised, currency, true),
+          goal: formatMoney(Math.round(goal * 100), currency, true),
+        })}
       </p>
       <div
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        aria-label="Progress toward the goal"
+        aria-label={words().progressLabel}
         className="h-3 overflow-hidden rounded-full bg-tint"
       >
         <div className="h-full bg-accent" style={{ width: `${percent}%` }} />
@@ -49,17 +53,18 @@ export async function ProjectProgress({
 export async function GiveBox({ project }: { project?: string }) {
   const [info, projects] = await Promise.all([getDonationInfo(), listPublished("project", siteLanguage().locale || undefined)]);
   const { settings } = info;
+  const w = words();
   if (settings.mode === "link" && settings.link) {
     return (
       <div className="flex flex-col items-start gap-3">
-        <ButtonLink href={settings.link} label="Donate now" variant="accent" />
-        <p className="text-sm text-muted">You will finish on our secure payment page.</p>
+        <ButtonLink href={settings.link} label={w.donateNow} variant="accent" />
+        <p className="text-sm text-muted">{w.finishOnOurPage}</p>
       </div>
     );
   }
   if (settings.mode === "form" && (info.stripe || info.paypal)) {
     return (
-      <Suspense fallback={<p className="text-muted">Loading the donation form…</p>}>
+      <Suspense fallback={<p className="text-muted">{w.loadingForm}</p>}>
         <DonateForm
           amounts={settings.amounts.map((entry) => entry.amount)}
           currencySymbol={SYMBOLS[settings.currency] ?? "$"}
@@ -69,11 +74,12 @@ export async function GiveBox({ project }: { project?: string }) {
           paypal={info.paypal}
           projects={projects.map((entry) => ({ slug: entry.slug, title: entry.data.title }))}
           fixedProject={project}
+          words={w}
         />
       </Suspense>
     );
   }
-  return <p className="text-lg text-body">Online donations are not open yet. Please contact us to give.</p>;
+  return <p className="text-lg text-body">{w.notOpen}</p>;
 }
 
 /** The main donation page. */
@@ -84,15 +90,16 @@ export async function DonatePage() {
     getPublicSettings("site", siteLanguage().locale || undefined),
   ]);
   const { settings } = info;
+  const w = words();
   return (
     <>
       <section className="bg-tint">
         <div className={`${container} flex max-w-[820px] flex-col gap-4 py-14 md:py-16`}>
           <h1 className="font-display text-[clamp(34px,4.4vw,54px)] leading-[1.08] font-extrabold tracking-tight">
-            {settings.heading || "Donate"}
+            {settings.heading || w.donate}
           </h1>
           <p className="text-lg whitespace-pre-line text-body">
-            {settings.text || `Your gift supports the work of ${site.name}. Thank you.`}
+            {settings.text || fill(w.giftSupports, { name: site.name })}
           </p>
         </div>
       </section>
@@ -104,7 +111,7 @@ export async function DonatePage() {
       </Band>
       {projects.length > 0 ? (
         <Band tone="tint">
-          <SectionHeading heading="Projects you can support" />
+          <SectionHeading heading={w.projectsToSupport} />
           <div className={cardGrid}>
             {projects.map((project) => (
               <article key={project.id} className={`${cardBox} gap-3 p-6`}>

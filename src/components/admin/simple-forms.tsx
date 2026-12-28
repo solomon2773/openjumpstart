@@ -2,10 +2,22 @@
 
 import { useActionState } from "react";
 import { type Result, addCategory, createContent, editCategory } from "@/app/admin/content/actions";
-import { Button, Field } from "@/components/ui";
+import { Button, Field, Select } from "@/components/ui";
 import { ResultNotice } from "./content-editor";
 
-export function NewContentForm({ type, label }: { type: string; label: string }) {
+export function NewContentForm({
+  type,
+  label,
+  languages = [],
+  language,
+}: {
+  type: string;
+  label: string;
+  /** The site's languages. The choice only shows when there is more than one. */
+  languages?: { code: string; name: string }[];
+  /** The language chosen to start with. */
+  language?: string;
+}) {
   const [state, action, pending] = useActionState<Result | undefined, FormData>(createContent, undefined);
   return (
     <form action={action} className="flex flex-col gap-3">
@@ -14,6 +26,15 @@ export function NewContentForm({ type, label }: { type: string; label: string })
         <div className="min-w-60 flex-1">
           <Field label={`Title of the new ${label.toLowerCase()}`} name="title" required maxLength={160} />
         </div>
+        {languages.length > 1 ? (
+          <Select label="Language" name="language" defaultValue={language ?? languages[0].code}>
+            {languages.map((option) => (
+              <option key={option.code} value={option.code}>
+                {option.name}
+              </option>
+            ))}
+          </Select>
+        ) : null}
         <Button type="submit" disabled={pending}>
           Create draft
         </Button>

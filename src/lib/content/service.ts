@@ -5,6 +5,8 @@ import { revalidateTag } from "next/cache";
 import { type Actor, NotAllowedError, actorCan, requireCan } from "@/lib/actor";
 import { logActivity } from "@/lib/activity";
 import { type Database, type Transaction, getDb, schema } from "@/lib/db";
+import { withDefaults } from "@/lib/settings/definitions";
+import { LANGUAGE_CODE, type LanguagePlan, hasLanguage, languageClash, languagePlan, localHref, prefixOf } from "@/lib/site/languages";
 import { publicPath, slugProblem, slugify, tidySlug } from "./paths";
 import {
   CONTENT_DEFINITIONS,
@@ -57,13 +59,28 @@ export function refreshPublicSite(): void {
   }
 }
 
-/** Tells search engines that an item's page changed, when the site has that turned on. */
-function announce(item: { type: ContentType; slug: string }, ...also: string[]): void {
+/** The site's languages as they are set right now. */
+export async function currentLanguages(db: Database | Transaction = getDb()): Promise<LanguagePlan> {
+  const [row] = await db.select().from(schema.siteSettings).where(eq(schema.siteSettings.key, "languages")).limit(1);
+  return languagePlan(withDefaults("languages", row?.value));
+}
+
+/** The address visitors use for an item, starting with its language when addresses carry one. Null if it has no page. */
+export function addressOf(item: { type: ContentType; slug: string; locale: string }, plan: LanguagePlan): string | null {
   const path = publicPath(item.type, item.slug);
-  const paths = [...(path === null ? [] : [path]), ...also];
-  if (paths.length === 0) return;
-  void import("@/lib/seo/indexnow")
-    .then(({ announceChanges }) => announceChanges(paths))
+  return path === null ? null : localHref(path, prefixOf(plan, item.locale), plan);
+}
+
+/** Tells search engines that an item's page changed, when the site has that turned on. */
+function announce(item: { type: ContentType; slug: string; locale: string }, ...also: string[]): void {
+  void currentLanguages()
+    .then(async (plan) => {
+      const path = addressOf(item, plan);
+      const paths = [...(path === null ? [] : [path]), ...also];
+      if (paths.length === 0) return;
+      const { announceChanges } = await import("@/lib/seo/indexnow");
+      await announceChanges(paths);
+    })
     .catch(() => undefined);
 }
 
@@ -95,23 +112,36 @@ function label(item: Pick<ContentItem, "type" | "title">): string {
   return `${CONTENT_DEFINITIONS[item.type].label.toLowerCase()} "${item.title}"`;
 }
 
+/** An address is taken within one language. The same address can exist once in each. */
 async function slugTaken(
   db: Database | Transaction,
   type: ContentType,
   slug: string,
+  locale: string,
   exceptId?: string,
 ): Promise<boolean> {
   const rows = await db
     .select({ id: items.id })
     .from(items)
-    .where(and(eq(items.type, type), eq(items.slug, slug), isNull(items.deletedAt)));
+    .where(and(eq(items.type, type), eq(items.slug, slug), eq(items.locale, locale), isNull(items.deletedAt)));
   return rows.some((row) => row.id !== exceptId);
 }
 
-async function freeSlug(db: Database | Transaction, type: ContentType, wanted: string) {
+async function freeSlug(db: Database | Transaction, type: ContentType, wanted: string, locale: string) {
   let slug = wanted || "untitled";
-  for (let n = 2; await slugTaken(db, type, slug); n += 1) slug = `${wanted || "untitled"}-${n}`;
+  for (let n = 2; await slugTaken(db, type, slug, locale); n += 1) slug = `${wanted || "untitled"}-${n}`;
   return slug;
+}
+
+/** The language new content is written in: the one asked for, which the site must have, or else the main one. */
+async function languageFor(asked: string | undefined, db: Database | Transaction = getDb()): Promise<string> {
+  const plan = await currentLanguages(db);
+  if (!asked) return plan.main;
+  const code = asked.trim().toLowerCase();
+  if (!hasLanguage(plan, code)) {
+    throw new ContentError(`This site has no language "${asked}". Its languages are: ${plan.list.map((language) => `${language.code} (${language.name})`).join(", ")}.`);
+  }
+  return code;
 }
 
 // ---------------------------------------------------------------------------
@@ -120,13 +150,17 @@ async function freeSlug(db: Database | Transaction, type: ContentType, wanted: s
 
 export async function listItems(
   type: ContentType,
-  options: { trashed?: boolean } = {},
+  options: { trashed?: boolean; locale?: string } = {},
 ): Promise<ContentItem[]> {
   const rows = await getDb()
     .select()
     .from(items)
     .where(
-      and(eq(items.type, type), options.trashed ? isNotNull(items.deletedAt) : isNull(items.deletedAt)),
+      and(
+        eq(items.type, type),
+        options.locale ? eq(items.locale, options.locale) : undefined,
+        options.trashed ? isNotNull(items.deletedAt) : isNull(items.deletedAt),
+      ),
     )
     .orderBy(type === "page" ? asc(items.slug) : desc(items.updatedAt));
   return rows.map(asItem);
@@ -137,13 +171,26 @@ export async function getItem(id: string): Promise<ContentItem | null> {
   return row ? asItem(row) : null;
 }
 
-export async function findItem(type: ContentType, slug: string): Promise<ContentItem | null> {
-  const [row] = await getDb()
+/** Finds an item by its address. Without a language, the main language is tried first. */
+export async function findItem(type: ContentType, slug: string, locale?: string): Promise<ContentItem | null> {
+  const rows = await getDb()
     .select()
     .from(items)
-    .where(and(eq(items.type, type), eq(items.slug, slug), isNull(items.deletedAt)))
-    .limit(1);
-  return row ? asItem(row) : null;
+    .where(and(eq(items.type, type), eq(items.slug, slug), locale ? eq(items.locale, locale) : undefined, isNull(items.deletedAt)))
+    .limit(30);
+  if (rows.length < 2) return rows[0] ? asItem(rows[0]) : null;
+  const { main } = await currentLanguages();
+  return asItem(rows.find((row) => row.locale === main) ?? rows[0]);
+}
+
+/** An item's translations, drafts included, without the item itself. */
+export async function listTranslationsOf(item: Pick<ContentItem, "id" | "translationKey">): Promise<ContentItem[]> {
+  if (!item.translationKey) return [];
+  const rows = await getDb()
+    .select()
+    .from(items)
+    .where(and(eq(items.translationKey, item.translationKey), isNull(items.deletedAt)));
+  return rows.filter((row) => row.id !== item.id).map(asItem);
 }
 
 export async function listVersions(itemId: string): Promise<ContentVersion[]> {
@@ -161,7 +208,17 @@ export async function listVersions(itemId: string): Promise<ContentVersion[]> {
 
 export async function createItem(
   actor: Actor,
-  input: { type: ContentType; slug?: string; data: unknown },
+  input: {
+    type: ContentType;
+    slug?: string;
+    data: unknown;
+    /** The language it is written in. Left out, the site's main language. */
+    locale?: string;
+    /** Set when it is the translation of other items. */
+    translationKey?: string;
+    /** Lets a copied site keep a language this site does not list yet. It is added when the copy goes live. */
+    unlistedLanguage?: boolean;
+  },
 ): Promise<ContentItem> {
   await requireCan(actor, "content.draft");
   const data = checkContent(input.type, input.data, { newId: newSectionId });
@@ -173,16 +230,28 @@ export async function createItem(
   if (problem) throw new ContentError(problem);
 
   const item = await getDb().transaction(async (tx) => {
-    if (input.slug !== undefined && (await slugTaken(tx, input.type, wanted))) {
+    const locale =
+      input.unlistedLanguage && input.locale && LANGUAGE_CODE.test(input.locale)
+        ? input.locale
+        : await languageFor(input.locale, tx);
+    if (input.slug !== undefined && (await slugTaken(tx, input.type, wanted, locale))) {
       throw new ContentError(`The address "${wanted || "/"}" is already in use.`);
     }
-    const slug = input.slug !== undefined ? wanted : await freeSlug(tx, input.type, wanted);
+    let slug = input.slug !== undefined ? wanted : await freeSlug(tx, input.type, wanted, locale);
+    if (input.type === "page") {
+      const clash = languageClash(slug, await currentLanguages(tx));
+      if (clash && input.slug !== undefined) throw new ContentError(clash);
+      // A title such as "Es" would make the address "/es". It gets another one.
+      if (clash) slug = await freeSlug(tx, input.type, `${slug}-page`, locale);
+    }
     const [row] = await tx
       .insert(items)
       .values({
         id: randomUUID(),
         type: input.type,
         slug,
+        locale,
+        translationKey: input.translationKey ?? null,
         title: data.title,
         draft: data,
         createdByUserId: actor.id,
@@ -197,8 +266,37 @@ export async function createItem(
     channel: actor.channel,
     action: "content.created",
     summary: `Created the ${label(item)} as a draft.`,
-    details: { id: item.id, type: item.type, slug: item.slug },
+    details: { id: item.id, type: item.type, slug: item.slug, language: item.locale },
   });
+  return item;
+}
+
+/**
+ * Starts the translation of an item: a draft in another language that
+ * begins as a copy, at the same address, and stays linked to the original
+ * so visitors can switch between the two.
+ */
+export async function translateItem(actor: Actor, id: string, toLocale: string): Promise<ContentItem> {
+  await requireCan(actor, "content.draft");
+  const source = await loadItem(id);
+  if (source.deletedAt) throw new ContentError("Take this item out of the trash first.");
+  const locale = await languageFor(toLocale);
+  if (locale === source.locale) throw new ContentError("It is already written in that language.");
+  const existing = (await listTranslationsOf(source)).find((item) => item.locale === locale);
+  if (existing) throw new ContentError(`It already has a translation in that language: "${existing.title}".`);
+
+  const translationKey = source.translationKey ?? source.id;
+  if (!source.translationKey) await getDb().update(items).set({ translationKey }).where(eq(items.id, source.id));
+  const taken = await slugTaken(getDb(), source.type, source.slug, locale);
+  const item = await createItem(actor, {
+    type: source.type,
+    // The same address in the other language when it is free there.
+    ...(taken ? {} : { slug: source.slug }),
+    data: source.draft,
+    locale,
+    translationKey,
+  });
+  if (source.published) refreshPublicSite();
   return item;
 }
 
@@ -279,11 +377,14 @@ export async function changeSlug(actor: Actor, id: string, typed: string): Promi
   if (problem) throw new ContentError(problem);
 
   const item = await getDb().transaction(async (tx) => {
-    if (await slugTaken(tx, current.type, slug, id)) {
+    if (await slugTaken(tx, current.type, slug, current.locale, id)) {
       throw new ContentError(`The address "${slug || "/"}" is already in use.`);
     }
-    const from = publicPath(current.type, current.slug);
-    const to = publicPath(current.type, slug);
+    const plan = await currentLanguages(tx);
+    const clash = current.type === "page" ? languageClash(slug, plan) : null;
+    if (clash) throw new ContentError(clash);
+    const from = addressOf(current, plan);
+    const to = addressOf({ ...current, slug }, plan);
     if (current.published && from && to) {
       // Nothing should redirect away from the new address.
       await tx.delete(schema.redirects).where(eq(schema.redirects.fromPath, to));
@@ -319,7 +420,7 @@ export async function changeSlug(actor: Actor, id: string, typed: string): Promi
 export async function duplicateItem(actor: Actor, id: string): Promise<ContentItem> {
   const source = await loadItem(id);
   const data = { ...source.draft, title: `${source.draft.title} (copy)` };
-  return createItem(actor, { type: source.type, data });
+  return createItem(actor, { type: source.type, data, locale: (await currentLanguages()).list.some((language) => language.code === source.locale) ? source.locale : undefined });
 }
 
 // ---------------------------------------------------------------------------
@@ -622,7 +723,7 @@ export async function restoreItem(actor: Actor, id: string): Promise<ContentItem
     const current = await loadItem(id, tx);
     if (!current.deletedAt) return current;
     // Its old address may have been taken while it was in the trash.
-    const slug = await freeSlug(tx, current.type, current.slug);
+    const slug = await freeSlug(tx, current.type, current.slug, current.locale);
     const [row] = await tx
       .update(items)
       .set({ deletedAt: null, slug })

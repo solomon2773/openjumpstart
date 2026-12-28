@@ -237,13 +237,19 @@ const LANGUAGE_FOLDER = /^\/[a-z]{2}(-[a-z]{2,4})?$/i;
 
 /**
  * Many sites send "/" on to another address, such as "/en" or "/home". That
- * page is the home page. When it is a language folder, the same folder in
- * front of the other pages is dropped, so "/en/about" becomes "/about".
+ * page is the home page. When it is a language folder, the pages are kept
+ * in that language and without the folder ("/en/about" is the page "about"
+ * in English), and the new site puts the language back in its addresses.
  */
 export function siteShape(typedPath: string, reachedPath: string): SiteShape {
   const language = LANGUAGE_FOLDER.test(reachedPath);
   const home = typedPath === "/" || language ? reachedPath : "/";
   return { home, prefix: language ? reachedPath : "" };
+}
+
+/** The language a site's folder stands for: "/en" is "en". Empty when it has none. */
+export function languageOf(shape: SiteShape): string {
+  return shape.prefix.slice(1).toLowerCase();
 }
 
 /** The address a page of the old site would have without the language folder. */

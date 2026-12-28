@@ -1,5 +1,6 @@
 import { connection } from "next/server";
-import { getPublicSettings, listPosts } from "@/lib/content/public";
+import { getPublicLanguages, getPublicSettings, listPosts } from "@/lib/content/public";
+import { prefixOf } from "@/lib/site/languages";
 import { atomFeed } from "@/lib/seo/documents";
 import { siteAddress } from "@/lib/seo/site-data";
 
@@ -7,14 +8,14 @@ import { siteAddress } from "@/lib/seo/site-data";
 export async function GET() {
   await connection();
   const site = siteAddress();
-  const [details, posts] = await Promise.all([getPublicSettings("site"), listPosts()]);
+  const [details, posts, plan] = await Promise.all([getPublicSettings("site"), listPosts(), getPublicLanguages()]);
   const feed = atomFeed(
     { name: details.name, url: site, tagline: details.tagline },
     posts
       .filter((post) => post.data.noindex !== true)
       .slice(0, 30)
       .map((post) => ({
-        url: `${site}/blog/${post.slug}`,
+        url: `${site}${prefixOf(plan, post.locale)}/blog/${post.slug}`,
         title: post.data.title,
         summary: post.data.description ?? "",
         published: new Date(Date.parse(String(post.data.date || "")) || Date.parse(post.publishedAt)).toISOString(),

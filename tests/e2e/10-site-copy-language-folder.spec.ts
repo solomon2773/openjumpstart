@@ -8,7 +8,7 @@ import { OWNER, expectNotice, openAdmin, signIn, visible } from "./helpers";
  * Copying a site built the way app builders often build them: every
  * address is sent on to a language folder ("/" leads to "/en"), nothing is
  * marked as a header or a menu, most pages share one title, and the blog
- * keeps its posts under lists.
+ * keeps its posts under lists. The new site keeps the language folder.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -132,8 +132,9 @@ test("the page that the address leads to is copied as the home page", async () =
   await expect(page.getByRole("heading", { level: 1, name: `Copy of ${HOST}` })).toBeVisible();
   await expectNotice(page, /Copied 5 pages as drafts\./);
 
-  // The home page sits at "/", and the language folder is gone from the other addresses.
-  for (const address of ["/", "/about-harbor", "/giving", "/kitchen-rules", "/blog/fish-stew"]) {
+  // The pages keep the language folder of the old site in their addresses.
+  await expect(page.getByText("Language: the old site's addresses start with /en.")).toBeVisible();
+  for (const address of ["/en", "/en/about-harbor", "/en/giving", "/en/kitchen-rules", "/en/blog/fish-stew"]) {
     await expect(page.getByRole("link", { name: `Preview ${address}`, exact: true })).toBeVisible();
   }
   // Pages that only repeat the site's shared title "Home" get their own.
@@ -165,7 +166,7 @@ test("each page was read once, and the sign-in page was left alone", async () =>
 });
 
 test("the menu is not copied into the page text", async () => {
-  const id = (await page.getByRole("link", { name: "Preview /kitchen-rules", exact: true }).getAttribute("href"))!.split("/").at(-1)!;
+  const id = (await page.getByRole("link", { name: "Preview /en/kitchen-rules", exact: true }).getAttribute("href"))!.split("/").at(-1)!;
   await page.goto(`/preview/${id}`);
   await expect(page.getByRole("heading", { level: 1, name: "Kitchen Rules" })).toBeVisible();
   const main = page.getByRole("main");
@@ -188,7 +189,9 @@ test("after publishing, the front page of the site is the copied home page", asy
   await page.getByRole("button", { name: "Publish everything that was copied" }).click();
   await expectNotice(page, "Published 5 pages and 2 testimonials. They are live now.");
 
+  // The main address leads on to the language, as it did on the old site.
   await page.goto("/");
+  await expect(page).toHaveURL(/\/en$/);
   await expect(page.getByRole("heading", { level: 1, name: "Harbor Kitchen" })).toBeVisible();
   await expect(page.getByText("We cook a hot lunch for anyone who needs one")).toBeVisible();
   // The shared description "HarborKitchen Home" is not shown as if it were a tagline.
@@ -196,25 +199,27 @@ test("after publishing, the front page of the site is the copied home page", asy
 
   const header = page.getByRole("banner");
   await expect(header.getByAltText("Harbor Kitchen logo")).toHaveAttribute("src", /\/media\/[a-f0-9]{16}\//);
-  await expect(header.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("href", "/");
-  await expect(header.getByRole("link", { name: "Blog", exact: true })).toHaveAttribute("href", "/blog");
-  await expect(header.getByRole("link", { name: "About", exact: true })).toHaveAttribute("href", "/about-harbor");
-  await expect(header.getByRole("link", { name: "Giving", exact: true })).toHaveAttribute("href", "/giving");
+  await expect(header.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("href", "/en");
+  await expect(header.getByRole("link", { name: "Blog", exact: true })).toHaveAttribute("href", "/en/blog");
+  await expect(header.getByRole("link", { name: "About", exact: true })).toHaveAttribute("href", "/en/about-harbor");
+  await expect(header.getByRole("link", { name: "Giving", exact: true })).toHaveAttribute("href", "/en/giving");
+  // One language, so there is nothing to switch between.
+  await expect(page.getByRole("navigation", { name: "Language" })).toHaveCount(0);
   await expect(header.getByRole("link", { name: "Login" })).toHaveCount(0);
 
   // The page keeps how the old one was arranged. Its opening block has the picture beside the words, and the two buttons.
   const main = page.getByRole("main");
   const opening = main.locator("section").first();
   await expect(opening.getByRole("img")).toHaveAttribute("src", /\/media\/[a-f0-9]{16}\//);
-  await expect(opening.getByRole("link", { name: "Giving", exact: true })).toHaveAttribute("href", "/giving");
+  await expect(opening.getByRole("link", { name: "Giving", exact: true })).toHaveAttribute("href", "/en/giving");
   // The old calendar was drawn by scripts and could not be copied, so its button leads to the new list of events.
-  await expect(opening.getByRole("link", { name: "Events", exact: true })).toHaveAttribute("href", "/events");
+  await expect(opening.getByRole("link", { name: "Events", exact: true })).toHaveAttribute("href", "/en/events");
   // The row of cards, each with its own button, which follows the page to its new address.
   const cards = main.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "What we cook" }) });
   await expect(cards.getByText("Everything is made fresh each morning.")).toBeVisible();
   await expect(cards.getByRole("heading", { level: 3 })).toHaveText(["Fish stew", "Harbor bread"]);
-  await expect(cards.getByRole("link", { name: "Learn more" }).first()).toHaveAttribute("href", "/blog/fish-stew");
-  await expect(cards.getByRole("link", { name: "Learn more" }).nth(1)).toHaveAttribute("href", "/about-harbor");
+  await expect(cards.getByRole("link", { name: "Learn more" }).first()).toHaveAttribute("href", "/en/blog/fish-stew");
+  await expect(cards.getByRole("link", { name: "Learn more" }).nth(1)).toHaveAttribute("href", "/en/about-harbor");
   // The sign-up box works on the new site.
   const join = main.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "Join our crew." }) });
   await expect(join.getByText("Volunteers peel, stir and serve.")).toBeVisible();
@@ -237,19 +242,54 @@ test("after publishing, the front page of the site is the copied home page", asy
   await expect(page.getByRole("heading", { level: 1, name: "Recipes" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Fish stew for forty/ })).toBeVisible();
 
-  // Every address of the old site still leads somewhere.
+  // Pages that kept their address answer at it, exactly as on the old site.
+  for (const kept of ["/en", "/en/about-harbor", "/en/giving", "/en/blog"]) {
+    expect((await page.request.get(kept, { maxRedirects: 0 })).status(), kept).toBe(200);
+  }
+  // Every other address of the old site still leads somewhere.
   const moves: [string, string][] = [
-    ["/en", "/"],
-    ["/en/about-harbor", "/about-harbor"],
-    ["/en/Kitchen-Rules", "/kitchen-rules"],
-    ["/Kitchen-Rules", "/kitchen-rules"],
-    ["/en/blog", "/blog"],
-    ["/en/blog/recipes", "/blog/category/recipes"],
-    ["/blog/recipes", "/blog/category/recipes"],
-    ["/en/blog/recipes/Fish-Stew", "/blog/fish-stew"],
-    ["/blog/recipes/Fish-Stew", "/blog/fish-stew"],
+    ["/", "/en"],
+    ["/about-harbor", "/en/about-harbor"],
+    ["/en/Kitchen-Rules", "/en/kitchen-rules"],
+    ["/kitchen-rules", "/en/kitchen-rules"],
+    ["/blog", "/en/blog"],
+    ["/en/blog/recipes", "/en/blog/category/recipes"],
+    ["/blog/recipes", "/en/blog/category/recipes"],
+    ["/en/blog/recipes/Fish-Stew", "/en/blog/fish-stew"],
+    ["/blog/recipes/Fish-Stew", "/en/blog/fish-stew"],
+    ["/en/calendar", "/en/events"],
   ];
   for (const [from, to] of moves) {
+    const answer = await page.request.get(from, { maxRedirects: 0 });
+    expect([301, 307, 308], from).toContain(answer.status());
+    expect(new URL(answer.headers().location, baseURL).pathname, from).toBe(to);
+  }
+  // Search engines are given the addresses with the language.
+  const sitemap = await (await page.request.get("/sitemap.xml")).text();
+  expect(sitemap).toContain(`${baseURL}/en/about-harbor</loc>`);
+  expect(sitemap).not.toContain(`${baseURL}/about-harbor</loc>`);
+});
+
+test("the language code can be taken out of the addresses again", async ({ baseURL }) => {
+  await page.goto("/admin");
+  await openAdmin(page, "Languages");
+  await expect(visible(page.getByRole("textbox", { name: /^Code/ }))).toHaveValue("en");
+  const inAddress = visible(page.getByLabel(/^Start every address with the language code/));
+  await expect(inAddress).toBeChecked();
+  await inAddress.uncheck();
+  await page.getByRole("button", { name: "Save languages" }).click();
+  await expectNotice(page, /Saved/);
+
+  await page.goto("/about-harbor");
+  await expect(page.getByRole("heading", { level: 1, name: "About the kitchen" })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("link", { name: "Giving", exact: true })).toHaveAttribute("href", "/giving");
+  // The addresses with the language still lead to the pages.
+  for (const [from, to] of [
+    ["/en", "/"],
+    ["/en/about-harbor", "/about-harbor"],
+    ["/en/blog/recipes/Fish-Stew", "/en/blog/fish-stew"],
+    ["/en/blog/fish-stew", "/blog/fish-stew"],
+  ]) {
     const answer = await page.request.get(from, { maxRedirects: 0 });
     expect([301, 307, 308], from).toContain(answer.status());
     expect(new URL(answer.headers().location, baseURL).pathname, from).toBe(to);

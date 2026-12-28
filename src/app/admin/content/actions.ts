@@ -18,6 +18,7 @@ import {
   rollbackItem,
   schedulePublish,
   stashPreview,
+  translateItem,
   trashItem,
   unpublishItem,
   updateDraft,
@@ -57,7 +58,8 @@ export async function createContent(_previous: Result | undefined, formData: For
   let id = "";
   const result = await attempt(async () => {
     const actor = await requireActor();
-    const item = await createItem(actor, { type, data: { title } });
+    const language = String(formData.get("language") ?? "").trim();
+    const item = await createItem(actor, { type, data: { title }, locale: language || undefined });
     id = item.id;
     return "Created.";
   });
@@ -162,18 +164,30 @@ export async function duplicate(id: string): Promise<Result> {
   return result;
 }
 
-export async function saveSiteSettings(key: string, value: unknown): Promise<Result> {
+/** Starts a translation of an item and opens it. */
+export async function translate(id: string, language: string): Promise<Result> {
+  let next = "";
+  const result = await attempt(async () => {
+    const item = await translateItem(await requireActor(), id, language);
+    next = `/admin/content/${item.type}/${item.id}`;
+    return "Translation started.";
+  });
+  if (result.ok) redirect(next);
+  return result;
+}
+
+export async function saveSiteSettings(key: string, value: unknown, language?: string): Promise<Result> {
   return attempt(async () => {
     if (!isSettingsKey(key)) throw new ContentError("Unknown setting.");
-    await saveSettings(await requireActor(), key, value);
+    await saveSettings(await requireActor(), key, value, language || undefined);
     return "Saved. The change is live.";
   });
 }
 
-export async function rollbackSiteSettings(key: string, versionNumber: number): Promise<Result> {
+export async function rollbackSiteSettings(key: string, versionNumber: number, language?: string): Promise<Result> {
   return attempt(async () => {
     if (!isSettingsKey(key)) throw new ContentError("Unknown setting.");
-    await rollbackSettings(await requireActor(), key, versionNumber);
+    await rollbackSettings(await requireActor(), key, versionNumber, language || undefined);
     return `Version ${versionNumber} is in use again.`;
   });
 }

@@ -1,8 +1,9 @@
 import "server-only";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { getDb, schema } from "@/lib/db";
-import { type SettingsKey, type SettingsValues, withDefaults } from "@/lib/settings/definitions";
+import { type SettingsKey, type SettingsValues, settingsStorageKey, withDefaults } from "@/lib/settings/definitions";
+import { type LanguagePlan, languagePlan } from "@/lib/site/languages";
 import type { ContentData, ContentType } from "./types";
 
 /**
@@ -22,6 +23,9 @@ export type PublicItem = {
   id: string;
   type: ContentType;
   slug: string;
+  /** The language it is written in. */
+  locale: string;
+  translationKey: string | null;
   data: ContentData;
   /** ISO dates. */
   publishedAt: string;
@@ -35,43 +39,83 @@ function toPublic(row: typeof items.$inferSelect): PublicItem {
     id: row.id,
     type: row.type as ContentType,
     slug: row.slug,
+    locale: row.locale,
+    translationKey: row.translationKey,
     data: row.published as ContentData,
     publishedAt: (row.publishedAt ?? row.updatedAt).toISOString(),
     createdAt: row.createdAt.toISOString(),
   };
 }
 
-export async function getPublished(type: ContentType, slug: string): Promise<PublicItem | null> {
+/** The site's languages, which is the main one, and whether addresses carry the code. */
+export async function getPublicLanguages(): Promise<LanguagePlan> {
+  return languagePlan(await getPublicSettings("languages"));
+}
+
+/**
+ * Content in one language, or in any language of the site. What was
+ * written in a language the site no longer lists is not shown to
+ * visitors. It stays in the admin screen for when the language returns.
+ */
+function inLanguage(plan: LanguagePlan, locale?: string) {
+  return locale ? eq(items.locale, locale) : inArray(items.locale, plan.list.map((language) => language.code));
+}
+
+/** One published item by its address. Without a language, the main language is meant. */
+export async function getPublished(type: ContentType, slug: string, locale?: string): Promise<PublicItem | null> {
   "use cache";
   cached();
-  const [row] = await getDb()
+  const plan = await getPublicLanguages();
+  const rows = await getDb()
     .select()
     .from(items)
     .where(
       and(
         eq(items.type, type),
         eq(items.slug, slug),
+        inLanguage(plan, locale ?? plan.main),
         isNull(items.deletedAt),
         isNotNull(items.published),
       ),
     )
     .limit(1);
-  return row ? toPublic(row) : null;
+  return rows[0] ? toPublic(rows[0]) : null;
 }
 
-export async function listPublished(type: ContentType): Promise<PublicItem[]> {
+/** Published items of one kind. Without a language, every language of the site is listed. */
+export async function listPublished(type: ContentType, locale?: string): Promise<PublicItem[]> {
   "use cache";
   cached();
+  const plan = await getPublicLanguages();
   const rows = await getDb()
     .select()
     .from(items)
-    .where(and(eq(items.type, type), isNull(items.deletedAt), isNotNull(items.published)));
-  return rows.map(toPublic);
+    .where(and(eq(items.type, type), inLanguage(plan, locale), isNull(items.deletedAt), isNotNull(items.published)));
+  return rows.map((row) => toPublic(row));
 }
 
-export async function getPublicSettings<K extends SettingsKey>(key: K): Promise<SettingsValues[K]> {
+/** The published translations of an item, itself included, by language. */
+export async function listTranslations(item: Pick<PublicItem, "id" | "translationKey">): Promise<PublicItem[]> {
   "use cache";
   cached();
+  if (!item.translationKey) return [];
+  const plan = await getPublicLanguages();
+  const rows = await getDb()
+    .select()
+    .from(items)
+    .where(and(eq(items.translationKey, item.translationKey), inLanguage(plan), isNull(items.deletedAt), isNotNull(items.published)));
+  return rows.map((row) => toPublic(row));
+}
+
+/** A setting as visitors see it. Site details and menus can have their own version for a language. */
+export async function getPublicSettings<K extends SettingsKey>(key: K, locale?: string): Promise<SettingsValues[K]> {
+  "use cache";
+  cached();
+  const own = settingsStorageKey(key, locale);
+  if (own !== key) {
+    const [translated] = await getDb().select().from(schema.siteSettings).where(eq(schema.siteSettings.key, own)).limit(1);
+    if (translated) return withDefaults(key, translated.value);
+  }
   const [row] = await getDb()
     .select()
     .from(schema.siteSettings)
@@ -101,8 +145,8 @@ export async function findRedirect(path: string): Promise<string | null> {
 }
 
 /** Blog posts, newest first by the date shown on the post. */
-export async function listPosts(category?: string): Promise<PublicItem[]> {
-  const posts = await listPublished("post");
+export async function listPosts(category?: string, locale?: string): Promise<PublicItem[]> {
+  const posts = await listPublished("post", locale);
   const dateOf = (post: PublicItem) =>
     Date.parse(String(post.data.date || "")) || Date.parse(post.publishedAt);
   return posts
@@ -114,20 +158,20 @@ const startOf = (event: PublicItem) => Date.parse(String(event.data.startsAt || 
 const endOf = (event: PublicItem) => Date.parse(String(event.data.endsAt || "")) || startOf(event);
 
 /** Events that have not ended yet, soonest first. */
-export async function listUpcomingEvents(): Promise<PublicItem[]> {
+export async function listUpcomingEvents(locale?: string): Promise<PublicItem[]> {
   "use cache";
   cached();
   const now = Date.now();
-  const events = await listPublished("event");
+  const events = await listPublished("event", locale);
   return events.filter((event) => endOf(event) >= now).sort((a, b) => startOf(a) - startOf(b));
 }
 
 /** Events that are over, most recent first. */
-export async function listPastEvents(): Promise<PublicItem[]> {
+export async function listPastEvents(locale?: string): Promise<PublicItem[]> {
   "use cache";
   cached();
   const now = Date.now();
-  const events = await listPublished("event");
+  const events = await listPublished("event", locale);
   return events.filter((event) => endOf(event) < now).sort((a, b) => startOf(b) - startOf(a));
 }
 

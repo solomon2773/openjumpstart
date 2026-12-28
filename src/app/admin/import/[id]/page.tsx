@@ -177,6 +177,13 @@ export default async function CopyReportPage({ params }: { params: Promise<{ id:
                   <strong>Blog categories:</strong> {report.categories.map((category) => category.name).join(", ")}
                 </p>
               ) : null}
+              {report.language ? (
+                <p>
+                  <strong>Language:</strong> the old site&apos;s addresses start with /{report.language.code}. The copied pages
+                  are kept in that language ({report.language.name}), and once the copy is published this site&apos;s
+                  addresses start with /{report.language.code} too. More languages can be added under Languages.
+                </p>
+              ) : null}
               {report.testimonials ? (
                 <p>
                   <strong>Testimonials:</strong> {report.testimonials} {report.testimonials === 1 ? "person" : "people"} quoted on the

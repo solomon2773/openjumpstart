@@ -26,7 +26,35 @@ the home page.
 - **Design**: colors, fonts and corner rounding. Start from a preset, then
   adjust. The screen warns when text would be hard to read.
 
+- **Languages**: the languages the site is written in. See below.
+
 Each of these keeps its earlier versions, and any version can be restored.
+
+### More than one language
+
+A new site is in English, with addresses such as `/about`. Under
+**Languages** you can change that:
+
+- Add a language with its code and its name as visitors should see it, for
+  example `es` and `Español`. The first language in the list is the main
+  one.
+- With more than one language, every address starts with the language
+  code: `/en/about`, `/es/about`. The address without a code leads on to
+  the main language. A site with one language can show its code in its
+  addresses too, with the box under the list.
+- Each page, post, event and other item is written in one language. Open
+  it and choose **Translate into …** to start its translation: a draft in
+  the other language, at the same address, that starts as a copy for you
+  to rewrite. Visitors get a language switcher once a page has a published
+  translation, or once the other language has a home page.
+- **Menus** and **Site details** can be written once for each language.
+  Until you save a version for a language, it uses the main one.
+- Changing a language's code moves what was written in it to the new code.
+  Removing a language does not delete anything: visitors no longer see
+  what was written in it, and it is back when you add the language again.
+
+Translating is done by people, or by the assistant when you ask it to in
+chat. Nothing is translated by itself.
 
 ## 3. Invite coworkers
 
@@ -127,10 +155,13 @@ details and menu.
 
 **Addresses:** pages keep their old addresses where they can. The page
 that the address you typed leads to becomes the home page. If the old site
-kept everything in a language folder, as in `/en/about`, the folder is
-dropped and the page lives at `/about`. Posts move under `/blog`, and a page
-that only listed posts becomes a blog category. Once the copy is published,
-the old addresses redirect to the new ones.
+kept everything in a language folder, as in `/en/about`, the pages are
+saved in that language and the new site keeps the folder: once the copy is
+published its addresses start with `/en` too, and the main address leads
+there. You can add more languages afterwards, or take the code out of the
+addresses, under **Languages**. Posts move under `/blog`, and a page that
+only listed posts becomes a blog category. Once the copy is published, the
+old addresses redirect to the new ones.
 
 **How pages are arranged:** the copy keeps the arrangement of the old page
 where it can tell what it is, in the new design. An opening block with a

@@ -173,6 +173,8 @@ test("a person connects an assistant by signing in and allowing it", async ({ br
   const overview = (await callTool(ownerPage, ownerToken, "get_site_overview")).json();
   expect(overview.acting_for.email).toBe(OWNER.email);
   expect(overview.acting_for.level).toBe("Super admin");
+  expect(overview.languages.list).toEqual([{ code: "en", name: "English" }]);
+  expect(overview.languages.main).toBe("en");
 });
 
 test("the assistant creates a draft, and nothing is live until it publishes", async () => {
@@ -222,6 +224,56 @@ test("the assistant can roll a page back", async () => {
   const rolled = await callTool(ownerPage, ownerToken, "rollback_content", { id: pageId, version: 1 });
   expect(rolled.json().restored_as_version).toBe(3);
   expect(await (await ownerPage.request.get("/volunteer")).text()).toContain("Volunteer with us");
+});
+
+test("the assistant adds a language and translates a page into it", async () => {
+  const refused = await callTool(ownerPage, ownerToken, "translate_content", { id: pageId, language: "es" });
+  expect(refused.isError).toBe(true);
+  expect(refused.text).toContain('This site has no language "es". Its languages are: en (English).');
+
+  const saved = await callTool(ownerPage, ownerToken, "update_settings", {
+    key: "languages",
+    value: { languages: [{ code: "en", name: "English" }, { code: "es", name: "Español" }], inAddress: false },
+  });
+  expect(saved.isError).toBe(false);
+  // With two languages, addresses carry the language.
+  expect((await callTool(ownerPage, ownerToken, "get_content", { id: pageId })).json().address).toBe("/en/volunteer");
+
+  const started = await callTool(ownerPage, ownerToken, "translate_content", { id: pageId, language: "es" });
+  expect(started.isError).toBe(false);
+  const translation = started.json();
+  expect(translation.language).toBe("es");
+  expect(translation.status).toBe("Draft");
+  expect(translation.address).toBe("/es/volunteer");
+  expect(translation.draft.sections[0].props.heading).toBe("Volunteer with us");
+  const again = await callTool(ownerPage, ownerToken, "translate_content", { id: pageId, language: "es" });
+  expect(again.text).toContain("It already has a translation in that language");
+
+  await callTool(ownerPage, ownerToken, "update_content", {
+    id: translation.id,
+    changes: { title: "Voluntariado", sections: [{ type: "hero", props: { heading: "Sé voluntario" } }] },
+  });
+  await callTool(ownerPage, ownerToken, "publish_content", { id: translation.id });
+  await ownerPage.goto("/es/volunteer");
+  await expect(ownerPage.getByRole("heading", { level: 1 })).toHaveText("Sé voluntario");
+  await ownerPage.getByRole("navigation", { name: "Language" }).getByRole("link", { name: "English", exact: true }).click();
+  await expect(ownerPage).toHaveURL(/\/en\/volunteer$/);
+  await expect(ownerPage.getByRole("heading", { level: 1 })).toHaveText("Volunteer with us");
+
+  const original = (await callTool(ownerPage, ownerToken, "get_content", { type: "page", address: "volunteer" })).json();
+  expect(original.id).toBe(pageId);
+  expect(original.translations).toEqual([{ id: translation.id, language: "es", title: "Voluntariado", status: "Published" }]);
+  const spanish = (await callTool(ownerPage, ownerToken, "list_content", { type: "page", language: "es" })).json();
+  expect(spanish.map((item: { title: string }) => item.title)).toEqual(["Voluntariado"]);
+
+  // The translation goes to the trash and the site returns to one language, as the later tests expect.
+  await callTool(ownerPage, ownerToken, "trash_content", { id: translation.id });
+  const back = await callTool(ownerPage, ownerToken, "update_settings", {
+    key: "languages",
+    value: { languages: [{ code: "en", name: "English" }], inAddress: false },
+  });
+  expect(back.json().languages).toEqual([{ code: "en", name: "English" }]);
+  expect((await ownerPage.request.get("/volunteer")).status()).toBe(200);
 });
 
 test("changes made by chat are recorded as chat, under the person's name", async () => {

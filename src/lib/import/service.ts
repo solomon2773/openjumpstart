@@ -1,9 +1,9 @@
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import { resolveTxt } from "node:dns/promises";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { after } from "next/server";
-import { type Actor, requireCan } from "@/lib/actor";
+import { type Actor, NotAllowedError, requireCan } from "@/lib/actor";
 import { logActivity } from "@/lib/activity";
 import { ContentError } from "@/lib/content/types";
 import { createCategory } from "@/lib/content/categories";
@@ -11,9 +11,10 @@ import { slugify } from "@/lib/content/paths";
 import { createItem, publishItem, refreshPublicSite, trashItem } from "@/lib/content/service";
 import { getDb, schema } from "@/lib/db";
 import { addPicture, preparePicture } from "@/lib/media/service";
-import { getSettings, saveSettings } from "@/lib/settings/service";
+import { getLanguagePlan, getSettings, getSettingsFor, saveSettings } from "@/lib/settings/service";
 import { checkSourceUrl, pageKey, sameSite } from "./addresses";
-import { type PictureMap, buildSections, hasPagesBeneath, placeFor, plainPath, quotesOf, remapLink, remapLinks, rewritePictures, settleBlocks, siteShape } from "./build";
+import { type PictureMap, buildSections, hasPagesBeneath, languageOf, placeFor, plainPath, quotesOf, remapLink, remapLinks, rewritePictures, settleBlocks, siteShape } from "./build";
+import { KNOWN_LANGUAGES, LANGUAGE_CODE } from "@/lib/site/languages";
 import { type ExtractedPage, PageUnreadable, extractPage, extractSite, sitemapLinks } from "./extract";
 import { FetchRefused, safeGet } from "./safe-fetch";
 
@@ -60,6 +61,12 @@ export type ImportReport = {
     social: { label: string; href: string }[];
     menu: { label: string; href: string }[];
   };
+  /**
+   * The language the old site states in its addresses, as in "/en/about".
+   * The copied pages are in that language, and the new site's addresses
+   * start with it once the copy is live.
+   */
+  language?: { code: string; name: string };
   /** Blog categories made from the old site's lists of posts. */
   categories?: { name: string; slug: string }[];
   /** How many people quoted on the old site were saved as testimonials. */
@@ -208,6 +215,10 @@ async function runImport(id: string, actor: Actor): Promise<void> {
     const site = extractSite(homeHtml, first.url);
     // Where the old site keeps its home page, and whether it puts a language folder in front of everything.
     const shape = siteShape(pathOf(row.sourceUrl), pathOf(first.url.toString()));
+    const code = LANGUAGE_CODE.test(languageOf(shape)) ? languageOf(shape) : "";
+    if (code) report.language = { code, name: KNOWN_LANGUAGES.find((language) => language.code === code)?.name ?? code.toUpperCase() };
+    /** An address of the new site as visitors will see it, with the language the old site had in front. */
+    const shownAt = (path: string) => (code ? `/${code}${path === "/" ? "" : path}` : path);
 
     // 2. Find the pages: the site's own list (sitemap), then links from page to page.
     const queue: string[] = [];
@@ -371,18 +382,18 @@ async function runImport(id: string, actor: Actor): Promise<void> {
         continue;
       }
       if (takenPaths.has(place.path)) {
-        report.skipped.push({ source: entry.source.toString(), reason: `Another copied page already uses the address ${place.path}.` });
+        report.skipped.push({ source: entry.source.toString(), reason: `Another copied page already uses the address ${shownAt(place.path)}.` });
         continue;
       }
       const [existing] = await getDb()
         .select({ id: items.id })
         .from(items)
-        .where(and(eq(items.type, place.kind), eq(items.slug, place.slug), isNull(items.deletedAt)))
+        .where(and(eq(items.type, place.kind), eq(items.slug, place.slug), code ? eq(items.locale, code) : undefined, isNull(items.deletedAt)))
         .limit(1);
       if (existing) {
         report.skipped.push({
           source: entry.source.toString(),
-          reason: `This site already has something at ${place.path}. It was left as it is.`,
+          reason: `This site already has something at ${shownAt(place.path)}. It was left as it is.`,
         });
         remember(sourcePath, place.path);
         continue;
@@ -470,7 +481,7 @@ async function runImport(id: string, actor: Actor): Promise<void> {
               }),
             };
       try {
-        const item = await createItem(actor, { type: entry.kind, slug: entry.slug, data });
+        const item = await createItem(actor, { type: entry.kind, slug: entry.slug, data, ...(code ? { locale: code, unlistedLanguage: true } : {}) });
         await getDb().update(items).set({ importId: id }).where(eq(items.id, item.id));
         // People quoted on the page become testimonials, each one once.
         for (const quote of quotesOf(blocks)) {
@@ -486,6 +497,7 @@ async function runImport(id: string, actor: Actor): Promise<void> {
                 quote: quote.quote,
                 ...(quote.picture ? { image: { src: quote.picture.src, alt: quote.picture.alt || quote.name } } : {}),
               },
+              ...(code ? { locale: code, unlistedLanguage: true } : {}),
             });
             await getDb().update(items).set({ importId: id }).where(eq(items.id, testimonial.id));
             report.testimonials = (report.testimonials ?? 0) + 1;
@@ -498,7 +510,7 @@ async function runImport(id: string, actor: Actor): Promise<void> {
           kind: entry.kind,
           title: entry.page.title,
           itemId: item.id,
-          path: entry.path,
+          path: shownAt(entry.path),
           words: entry.page.words,
           pictures: entry.page.pictures.length - missing,
           notes,
@@ -514,10 +526,11 @@ async function runImport(id: string, actor: Actor): Promise<void> {
     }
 
     // Old addresses that now differ from the new ones. Addresses on the new site are lower case.
+    // A page that keeps its language folder and its address has not moved at all.
     report.moved = [...moved]
-      .filter(([from, to]) => from.toLowerCase() !== to)
-      .slice(0, 1000)
-      .map(([from, to]) => ({ from, to }));
+      .map(([from, to]) => ({ from, to: shownAt(to) }))
+      .filter(({ from, to }) => from.toLowerCase() !== to && shownAt(from.toLowerCase()) !== to)
+      .slice(0, 1000);
 
     report.site = {
       name: site.name,
@@ -645,6 +658,32 @@ export async function publishImport(
   let published = 0;
   let testimonials = 0;
   const problems: string[] = [];
+  if (report?.language) {
+    // The old site's addresses start with its language, so the new site's do too.
+    const { code, name } = report.language;
+    try {
+      const current = await getSettings("languages");
+      const listed = current.languages.some((language) => language.code === code);
+      // A site whose only content is this copy takes the copy's language. Otherwise the language is added.
+      const [other] = listed
+        ? [undefined]
+        : await getDb()
+            .select({ id: items.id })
+            .from(items)
+            .where(and(isNull(items.deletedAt), isNotNull(items.published), ne(items.locale, code)))
+            .limit(1);
+      const languages = listed
+        ? current.languages
+        : other
+          ? [...current.languages, { code, name }]
+          : [{ code, name }];
+      if (!listed || !current.inAddress) await saveSettings(actor, "languages", { ...current, languages, inAddress: true });
+    } catch (error) {
+      if (!(error instanceof NotAllowedError)) throw error;
+      problems.push(`Addresses do not start with /${code} yet, because you may not change the site's languages. Someone who may can turn that on under Languages.`);
+    }
+  }
+
   for (const draft of drafts) {
     if (draft.published && !draft.changed) continue;
     try {
@@ -665,7 +704,10 @@ export async function publishImport(
       await getDb().insert(schema.redirects).values({ fromPath: from, toPath: move.to }).onConflictDoNothing();
     }
     if (options.useDetails) {
-      const current = await getSettings("site");
+      // The details and the menu are those of the copied language.
+      const plan = await getLanguagePlan();
+      const language = report.language && plan.list.some((entry) => entry.code === report.language?.code) ? report.language.code : undefined;
+      const current = await getSettingsFor("site", language);
       await saveSettings(actor, "site", {
         ...current,
         name: report.site.name || current.name,
@@ -674,10 +716,10 @@ export async function publishImport(
         email: report.site.email || current.email,
         phone: report.site.phone || current.phone,
         social: report.site.social.length > 0 ? report.site.social : current.social,
-      });
+      }, language);
       if (report.site.menu.length > 0) {
-        const menus = await getSettings("menus");
-        await saveSettings(actor, "menus", { ...menus, header: report.site.menu });
+        const menus = await getSettingsFor("menus", language);
+        await saveSettings(actor, "menus", { ...menus, header: report.site.menu }, language);
       }
     }
   }

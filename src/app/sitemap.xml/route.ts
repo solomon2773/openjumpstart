@@ -1,5 +1,6 @@
 import { connection } from "next/server";
-import { getPublicSettings, listPublished } from "@/lib/content/public";
+import { getPublicLanguages, getPublicSettings, listPublished } from "@/lib/content/public";
+import { prefixOf } from "@/lib/site/languages";
 import { sitemapXml } from "@/lib/seo/documents";
 import { listedItems, siteAddress } from "@/lib/seo/site-data";
 
@@ -14,14 +15,17 @@ export async function GET() {
     listPublished("event"),
     listPublished("program"),
   ]);
-  const donations = await getPublicSettings("donations");
+  const [donations, plan] = await Promise.all([getPublicSettings("donations"), getPublicLanguages()]);
+  // The lists of posts, events and programs exist once for each language that has any.
+  const lists = (found: { locale: string }[], path: string) =>
+    plan.list.filter((language) => found.some((item) => item.locale === language.code)).map((language) => ({ url: `${site}${prefixOf(plan, language.code)}${path}` }));
   const entries = settings.visible
     ? [
         ...items.map(({ item, url }) => ({ url: url === site ? `${site}/` : url, lastModified: item.publishedAt })),
-        ...(posts.length > 0 ? [{ url: `${site}/blog` }] : []),
-        ...(events.length > 0 ? [{ url: `${site}/events` }] : []),
-        ...(programs.length > 0 ? [{ url: `${site}/programs` }] : []),
-        ...(donations.mode !== "off" ? [{ url: `${site}/donate` }] : []),
+        ...lists(posts, "/blog"),
+        ...lists(events, "/events"),
+        ...lists(programs, "/programs"),
+        ...(donations.mode !== "off" ? plan.list.map((language) => ({ url: `${site}${prefixOf(plan, language.code)}/donate` })) : []),
       ]
     : [];
   return new Response(sitemapXml(entries), {

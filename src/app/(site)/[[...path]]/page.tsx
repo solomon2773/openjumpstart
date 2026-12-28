@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { SiteFrame } from "@/components/site/frame";
 import {
   BlogIndex,
@@ -12,7 +12,8 @@ import { DonatePage } from "@/components/site/donate-page";
 import { type PublicItem, getPublicSettings } from "@/lib/content/public";
 import { itemData, organizationData, safeJson, websiteData } from "@/lib/seo/documents";
 import { getEnv } from "@/lib/env";
-import { pathOf, resolveRoute } from "@/lib/site/router";
+import { setSiteLanguage } from "@/lib/site/locale";
+import { languageLinks, pathOf, resolveRoute } from "@/lib/site/router";
 
 /**
  * Every public page comes through here.
@@ -27,10 +28,12 @@ type Props = { params: Promise<{ path?: string[] }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const segments = (await params).path ?? [];
   if (segments[0] === BUILD_CHECK) return {};
-  const [route, site, search] = await Promise.all([
-    resolveRoute(segments),
-    getPublicSettings("site"),
+  const resolved = await resolveRoute(segments);
+  const { route, locale, plan } = resolved;
+  const [site, search, languages] = await Promise.all([
+    getPublicSettings("site", locale),
     getPublicSettings("search"),
+    languageLinks(resolved),
   ]);
   const base = getEnv().SITE_URL.replace(/\/$/, "");
   const url = `${base}${pathOf(segments) === "/" ? "" : pathOf(segments)}`;
@@ -68,6 +71,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: description || undefined,
     alternates: {
       canonical: url,
+      // The same page in the site's other languages, for search engines.
+      ...(languages.filter((language) => language.exact).length > 1
+        ? {
+            languages: {
+              ...Object.fromEntries(languages.filter((language) => language.exact).map((language) => [language.code, `${base}${language.href === "/" ? "" : language.href}`])),
+              ...(languages.some((language) => language.exact && language.code === plan.main)
+                ? { "x-default": `${base}${languages.find((language) => language.code === plan.main)!.href.replace(/^\/$/, "")}` }
+                : {}),
+            },
+          }
+        : {}),
       types: {
         "application/atom+xml": `${base}/feed.xml`,
         // The same page as plain Markdown, which AI assistants read easily.
@@ -87,6 +101,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description: description || undefined,
       url,
       siteName: site.name,
+      locale,
       type: route.kind === "item" && route.item.type === "post" ? "article" : "website",
       images,
     },
@@ -108,12 +123,18 @@ export function generateStaticParams() {
 export default async function SitePage({ params }: Props) {
   const segments = (await params).path ?? [];
   if (segments[0] === BUILD_CHECK) notFound();
-  const route = await resolveRoute(segments);
+  const resolved = await resolveRoute(segments);
+  const { route, locale, plan, rest } = resolved;
   if (route.kind === "not_found") notFound();
-  if (route.kind === "redirect") permanentRedirect(route.to);
+  if (route.kind === "redirect") {
+    if (route.lasting) permanentRedirect(route.to);
+    redirect(route.to);
+  }
+  // Everything drawn below reads the page's language from here.
+  setSiteLanguage(plan, locale, await languageLinks(resolved));
   return (
     <SiteFrame>
-      <StructuredData segments={segments} item={route.kind === "item" ? route.item : null} />
+      <StructuredData segments={segments} home={rest.length === 0} locale={locale} item={route.kind === "item" ? route.item : null} />
       {route.kind === "item" ? (
         <ItemView
           type={route.item.type}
@@ -141,12 +162,12 @@ export default async function SitePage({ params }: Props) {
  * (schema.org): who runs the site, and what this article, event or list of
  * questions is.
  */
-async function StructuredData({ segments, item }: { segments: string[]; item: PublicItem | null }) {
-  const [site, search] = await Promise.all([getPublicSettings("site"), getPublicSettings("search")]);
+async function StructuredData({ segments, home, locale, item }: { segments: string[]; home: boolean; locale: string; item: PublicItem | null }) {
+  const [site, search] = await Promise.all([getPublicSettings("site", locale), getPublicSettings("search")]);
   const base = getEnv().SITE_URL.replace(/\/$/, "");
   const path = pathOf(segments);
   const blocks: unknown[] = [];
-  if (path === "/") {
+  if (home) {
     blocks.push(
       organizationData({
         name: site.name,

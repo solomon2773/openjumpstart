@@ -44,11 +44,24 @@ const layout = (main: string, title = "Home", description = "HarborKitchen Home"
 </body></html>`;
 
 const PAGES: Record<string, string> = {
+  // The home page is built the way such sites build it: boxes inside boxes, with nothing saying what they are.
   "/en": layout(
-    `<section><h1>Harbor Kitchen</h1><p>We cook a hot lunch for anyone who needs one, six days a week, in the old ferry terminal.</p>
-     <a href="${E2E_FAKE_SITE_2}/en/calendar">Events</a> <a href="${E2E_FAKE_SITE_2}/en/giving">Giving</a></section>
-     <section><h2>From the blog</h2><p>The stew that started it all.</p><a href="${E2E_FAKE_SITE_2}/en/blog/recipes/Fish-Stew">Learn more</a></section>
-     <section><h1>Join our crew.</h1><p>Volunteers peel, stir and serve. No experience is needed, only an apron.</p><input><button>Join</button></section>`,
+    `<section class="dark"><div class="container flex lg:flex-row"><div class="flex flex-col p-6"><div><h1 class="text-5xl">Harbor Kitchen </h1></div>
+       <div><p class="mb-8">We cook a hot lunch for anyone who needs one, six days a week, in the old ferry terminal.</p></div>
+       <div class="flex"><a class="px-8 border" href="${E2E_FAKE_SITE_2}/en/calendar">Events</a><a class="px-8 bg-violet" href="${E2E_FAKE_SITE_2}/en/giving">Giving</a></div></div>
+       <div class="flex p-6"><img alt="none provided" width="600" height="600" src="/uploads/ferry_terminal.png"></div></div></section>
+     <section class="dark"><div class="container text-center"><h2>What we cook</h2><p>Everything is made fresh each morning.</p></div>
+       <div class="container grid lg:grid-cols-2">
+         <div class="flex flex-col p-4"><svg viewBox="0 0 20 20"><path d="M9 4"></path></svg><h3>Fish stew</h3><div><p>The stew that started it all.</p></div><div><a class="btn" href="${E2E_FAKE_SITE_2}/en/blog/recipes/Fish-Stew">Learn more</a></div></div>
+         <div class="flex flex-col p-4"><svg viewBox="0 0 20 20"><path d="M9 4"></path></svg><h3>Harbor bread</h3><div><p>Forty loaves before eight o'clock.</p></div><div><a class="btn" href="${E2E_FAKE_SITE_2}/en/about-harbor">Learn more</a></div></div>
+       </div></section>
+     <section><div class="container flex"><div class="flex flex-col"><h1>Join our crew.</h1><p>Volunteers peel, stir and serve. No experience is needed, only an apron.</p></div>
+       <div class="flex"><div class="flex"><input type="email" placeholder="Enter your email" value=""><button type="button">Join</button></div></div></div></section>
+     <section><div class="container text-center"><h1>Testimonials</h1><p> </p></div>
+       <div class="container grid lg:grid-cols-2">
+         <div class="flex flex-col"><div><img alt="none provided" width="200" height="200" src="/uploads/ferry_terminal.png"></div><div class="relative"><p class="italic">The lunch here got me through a hard winter, and the cooks know my name.</p></div><span class="w-12"></span><p>Mirela D., neighbour</p></div>
+         <div class="flex flex-col"><div class="relative"><p class="italic">I came to peel potatoes once and have stayed for three years.</p></div><span class="w-12"></span><p>Otto, volunteer</p></div>
+       </div></section>`,
   ),
   "/en/about-harbor": layout(
     `<h1>About us</h1><p>Harbor Kitchen began in 2015 with one stove and four volunteers.
@@ -79,7 +92,7 @@ test.beforeAll(async ({ browser }) => {
   oldSite = createServer((request, response) => {
     const path = new URL(request.url ?? "/", E2E_FAKE_SITE_2).pathname;
     requested.push(path);
-    if (path === "/uploads/harbor_word_logo.png") {
+    if (path === "/uploads/harbor_word_logo.png" || path === "/uploads/ferry_terminal.png") {
       response.writeHead(200, { "content-type": "image/png" }).end(picture);
     } else if (path !== "/en" && !path.startsWith("/en/")) {
       // Everything is sent on to the language folder.
@@ -135,10 +148,12 @@ test("the page that the address leads to is copied as the home page", async () =
   await expect(skipped.filter({ hasText: "/en/blog/recipes" }).filter({ hasText: 'It is a list of posts. The blog category "Recipes" takes its place.' })).toBeVisible();
   await expect(skipped.filter({ hasText: "The new site builds its own page at /blog." })).toBeVisible();
   await expect(skipped.filter({ hasText: "/en/calendar" })).toContainText("Almost no text was found.");
+  await expect(skipped.filter({ hasText: "/en/calendar" })).toContainText("Links to it now lead to the new site's Events page.");
 
   await expect(page.getByText("Name: Harbor Kitchen")).toBeVisible();
   await expect(page.getByText("Menu: Home, Blog, About, Giving")).toBeVisible();
   await expect(page.getByText("Blog categories: Recipes")).toBeVisible();
+  await expect(page.getByText("Testimonials: 2 people quoted on the old site, saved under Testimonials.")).toBeVisible();
 });
 
 test("each page was read once, and the sign-in page was left alone", async () => {
@@ -171,12 +186,11 @@ test("after publishing, the front page of the site is the copied home page", asy
   await page.getByRole("button", { name: "Check now" }).click();
   await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Publish everything that was copied" }).click();
-  await expectNotice(page, "Published 5 pages. They are live now.");
+  await expectNotice(page, "Published 5 pages and 2 testimonials. They are live now.");
 
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Harbor Kitchen" })).toBeVisible();
   await expect(page.getByText("We cook a hot lunch for anyone who needs one")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Join our crew." })).toBeVisible();
   // The shared description "HarborKitchen Home" is not shown as if it were a tagline.
   await expect(page.getByText("HarborKitchen Home")).toHaveCount(0);
 
@@ -188,8 +202,33 @@ test("after publishing, the front page of the site is the copied home page", asy
   await expect(header.getByRole("link", { name: "Giving", exact: true })).toHaveAttribute("href", "/giving");
   await expect(header.getByRole("link", { name: "Login" })).toHaveCount(0);
 
-  // Links inside the copied text follow the pages to their new addresses.
-  await expect(page.getByRole("main").getByRole("link", { name: "Giving", exact: true })).toHaveAttribute("href", "/giving");
+  // The page keeps how the old one was arranged. Its opening block has the picture beside the words, and the two buttons.
+  const main = page.getByRole("main");
+  const opening = main.locator("section").first();
+  await expect(opening.getByRole("img")).toHaveAttribute("src", /\/media\/[a-f0-9]{16}\//);
+  await expect(opening.getByRole("link", { name: "Giving", exact: true })).toHaveAttribute("href", "/giving");
+  // The old calendar was drawn by scripts and could not be copied, so its button leads to the new list of events.
+  await expect(opening.getByRole("link", { name: "Events", exact: true })).toHaveAttribute("href", "/events");
+  // The row of cards, each with its own button, which follows the page to its new address.
+  const cards = main.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "What we cook" }) });
+  await expect(cards.getByText("Everything is made fresh each morning.")).toBeVisible();
+  await expect(cards.getByRole("heading", { level: 3 })).toHaveText(["Fish stew", "Harbor bread"]);
+  await expect(cards.getByRole("link", { name: "Learn more" }).first()).toHaveAttribute("href", "/blog/fish-stew");
+  await expect(cards.getByRole("link", { name: "Learn more" }).nth(1)).toHaveAttribute("href", "/about-harbor");
+  // The sign-up box works on the new site.
+  const join = main.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "Join our crew." }) });
+  await expect(join.getByText("Volunteers peel, stir and serve.")).toBeVisible();
+  await expect(join.getByLabel("Your email address")).toBeVisible();
+  // The people quoted on the old site are testimonials now.
+  const quotes = main.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "Testimonials" }) });
+  await expect(quotes.getByText("The lunch here got me through a hard winter, and the cooks know my name.")).toBeVisible();
+  await expect(quotes.getByText("Mirela D.")).toBeVisible();
+  await expect(quotes.getByText("neighbour")).toBeVisible();
+  await expect(quotes.locator("figure")).toHaveCount(2);
+  await page.goto("/admin/content/testimonial");
+  await expect(page.getByRole("link", { name: "Otto", exact: true })).toBeVisible();
+  await page.goto("/");
+  await expect(main.locator("section")).toHaveCount(4);
   await page.goto("/about-harbor");
   await expect(page.getByRole("link", { name: "cook@harborkitchen.example" })).toHaveAttribute("href", "mailto:cook@harborkitchen.example");
 

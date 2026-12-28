@@ -8,6 +8,7 @@
 import { type AnyNode, DomHandler, type Element, isTag, isText } from "domhandler";
 import { findAll, findOne, textContent } from "domutils";
 import { Parser } from "htmlparser2";
+import { type Block, readLayout } from "./layout";
 
 /** Thrown for a page that cannot be read safely. The message is shown to the person. */
 export class PageUnreadable extends Error {
@@ -263,6 +264,8 @@ export type ExtractedPage = {
   /** The title and description exactly as the page states them, before any tidying. */
   stated: { title: string; description: string };
   markdown: string;
+  /** The same content, with its arrangement: text beside pictures, rows of cards and so on. */
+  blocks: Block[];
   /** Pictures inside the content, as full addresses. */
   pictures: string[];
   /** The picture the page offers for sharing, if any. */
@@ -442,6 +445,7 @@ export function extractPage(html: string, url: URL, siteWide?: { title: string; 
 
   const pictures: string[] = [];
   let markdown = "";
+  let blocks: Block[] = [];
   if (root) {
     // The page title is stored on its own, so its heading is not repeated in the text.
     const heading = first(named("h1"), root.children);
@@ -450,6 +454,25 @@ export function extractPage(html: string, url: URL, siteWide?: { title: string; 
     // Menus and the like inside the main part are left out.
     const skip: Test = (element) => element === heading || element === menu || isClutter(element);
     markdown = htmlToMarkdown(root.children, url, pictures, skip).slice(0, 55_000);
+    blocks = readLayout(root.children, {
+      markdown: (nodes, omit) => htmlToMarkdown(nodes, url, pictures, (element) => skip(element) || Boolean(omit?.(element))).slice(0, 55_000),
+      picture: (img) => {
+        const src = pictureAddress(img, url)?.replace(/[()\s]/g, encodeURIComponent);
+        if (!src) return null;
+        pictures.push(src);
+        const alt = squash(img.attribs.alt ?? "");
+        // Some sites fill in a description such as "none provided" for every picture.
+        return { src, alt: /^(none( provided)?|image|picture|photo|untitled|n\/a)$/i.test(alt) ? "" : alt.slice(0, 300) };
+      },
+      link: (anchor) => {
+        const email = hiddenEmailOf(anchor);
+        if (email) return `mailto:${email}`;
+        const href = absolute(anchor.attribs.href, url);
+        return href && /^(https?:|mailto:|tel:)/i.test(href) ? href : null;
+      },
+      skip: (element) => element === menu || isClutter(element),
+      mainHeading: heading ?? null,
+    });
   }
 
   return {
@@ -457,6 +480,7 @@ export function extractPage(html: string, url: URL, siteWide?: { title: string; 
     description,
     stated,
     markdown,
+    blocks,
     pictures: [...new Set(pictures)],
     cover: cover && /^https?:/.test(cover) ? cover : null,
     links: [...new Set(links)],

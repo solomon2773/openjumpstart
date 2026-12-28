@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
+import { checkContent } from "@/lib/content/types";
 import { checkSourceUrl, isPublicAddress, pageKey, sameSite } from "@/lib/import/addresses";
-import { buildSections, hasPagesBeneath, placeFor, plainPath, remapLinks, rewritePictures, siteShape } from "@/lib/import/build";
+import { buildSections, hasPagesBeneath, placeFor, plainPath, quotesOf, remapLinks, rewritePictures, settleBlocks, siteShape } from "@/lib/import/build";
 import { PageUnreadable, extractPage, extractSite, isGenericTitle, sitemapLinks } from "@/lib/import/extract";
 
 describe("which network addresses the copier may read", () => {
@@ -483,5 +485,156 @@ describe("how the old site lays out its addresses", () => {
     expect(hasPagesBeneath("/blog/Events-2024/", known)).toBe(true);
     expect(hasPagesBeneath("/blog/news/First-Post", known)).toBe(false);
     expect(hasPagesBeneath("/blog/new", known)).toBe(false);
+  });
+});
+
+describe("keeping how a page was arranged", () => {
+  const home = new URL("https://riverreads.example/en");
+  const read = () => extractPage(readFileSync(new URL("./fixtures/builder-home.html", import.meta.url), "utf8"), home);
+  const page = (main: string) => extractPage(`<html><head><title>Page</title></head><body><main>${main}</main></body></html>`, new URL("https://old.example/page"));
+
+  it("reads the opening block: heading, words, buttons and the picture beside them", () => {
+    const [opening] = read().blocks;
+    expect(opening).toMatchObject({
+      kind: "split",
+      opening: true,
+      heading: "River Reads",
+      plain: "A free reading club for children on the east bank, run by volunteers every Saturday morning.",
+      side: "right",
+      buttons: [
+        { label: "Events", href: "https://riverreads.example/en/calendar" },
+        { label: "Donation", href: "https://riverreads.example/en/donation" },
+      ],
+    });
+    // A filler description such as "none provided" is not kept.
+    expect(opening.kind === "split" && opening.picture).toEqual({
+      src: "https://riverreads.example/_next/image?url=https%3A%2F%2Fadmin.riverreads.example%2Fuploads%2Fworld.png&w=1200&q=75",
+      alt: "",
+    });
+  });
+
+  it("reads a row of cards with the heading above it", () => {
+    const cards = read().blocks[1];
+    expect(cards).toMatchObject({ kind: "cards", heading: "What we do", intro: "We lend books, read aloud and help with homework, all free of charge." });
+    expect(cards.kind === "cards" && cards.items).toEqual([
+      { title: "Story mornings", text: "Volunteers read aloud to groups of six children.", picture: null, link: { label: "Learn more", href: "https://riverreads.example/en/blog/news/Programs-Overview" } },
+      { title: "Book lending", text: "Every child takes two books home each week.", picture: null, link: { label: "Learn more", href: "https://riverreads.example/en/blog/news/Programs-Overview" } },
+      { title: "Homework help", text: "Older students help with reading and maths.", picture: null, link: { label: "Learn more", href: "https://riverreads.example/en/blog/news/Programs-Overview" } },
+    ]);
+  });
+
+  it("reads the sign-up box and the quotes from people", () => {
+    const blocks = read().blocks;
+    expect(blocks[2]).toEqual({ kind: "signup", heading: "Join our community.", text: "Join our mailing list for news about the club." });
+    expect(blocks[3]).toMatchObject({
+      kind: "quotes",
+      heading: "Testimonials",
+      items: [
+        { quote: "My daughter used to hide from books. Now she reads to her little brother every night.", name: "Amara O.", role: "parent" },
+        { name: "Jonas", role: "volunteer reader" },
+      ],
+    });
+    expect(blocks).toHaveLength(4);
+    // Every picture in an arrangement is on the list of pictures to copy.
+    expect(read().pictures).toContain("https://admin.riverreads.example/uploads/avatar_one.svg");
+  });
+
+  it("builds the same arrangement in the new design", () => {
+    const { blocks, title } = read();
+    const library = new Map(read().pictures.map((src, index) => [src, { src: `/media/${String(index).padStart(16, "0")}/original.png` }]));
+    const moved = new Map([["/en/calendar", "/calendar"], ["/en/blog/news/Programs-Overview", "/blog/programs-overview"]]);
+    const settled = settleBlocks(blocks, library, home, moved);
+    const sections = buildSections({ title, description: "", cover: null, markdown: "", blocks: settled });
+    expect(sections.map((section) => section.type)).toEqual(["hero", "cards", "newsletter", "testimonials"]);
+    expect(sections[0].props).toEqual({
+      heading: "River Reads",
+      text: "A free reading club for children on the east bank, run by volunteers every Saturday morning.",
+      primaryLabel: "Events",
+      primaryHref: "/calendar",
+      secondaryLabel: "Donation",
+      secondaryHref: "https://riverreads.example/en/donation",
+      image: { src: "/media/0000000000000000/original.png", alt: "River Reads" },
+      layout: "split",
+    });
+    expect((sections[1].props.items as { href: string; linkLabel: string }[])[0]).toMatchObject({ linkLabel: "Learn more", href: "/blog/programs-overview" });
+    expect(sections[2].props).toEqual({ heading: "Join our community.", text: "Join our mailing list for news about the club." });
+    expect(sections[3].props).toEqual({ heading: "Testimonials", count: 2 });
+    expect(quotesOf(settled).map((quote) => quote.name)).toEqual(["Amara O.", "Jonas"]);
+    // What is built passes the same checks as content typed by hand.
+    expect(() => checkContent("page", { title, sections: sections.map((section, index) => ({ id: `s${index}`, ...section })) })).not.toThrow();
+  });
+
+  it("falls back to plainer parts when a picture could not be copied", () => {
+    const { blocks, title } = read();
+    const settled = settleBlocks(blocks, new Map(), home, new Map());
+    expect(settled[0]).toMatchObject({ kind: "callout", opening: true, heading: "River Reads" });
+    const sections = buildSections({ title, description: "", cover: null, markdown: "", blocks: settled });
+    expect(sections[0].props).toMatchObject({ heading: "River Reads", layout: "center", primaryLabel: "Events" });
+    expect(quotesOf(settled).every((quote) => quote.picture === null)).toBe(true);
+  });
+
+  it("puts text beside a picture further down the page, with the picture on its old side", () => {
+    const { blocks } = page(
+      `<h1>Page</h1><p>An opening line that is long enough to be a paragraph of its own.</p>
+       <div class="row"><div class="col"><img src="/kitchen.jpg" alt="The kitchen"></div><div class="col"><h2>Our kitchen</h2><p>We cook in the old ferry terminal, six days a week.</p><ul><li>Soup</li><li>Bread</li></ul><a class="btn" href="/visit">Visit us</a></div></div>`,
+    );
+    expect(blocks.map((block) => block.kind)).toEqual(["text", "split"]);
+    expect(blocks[1]).toMatchObject({ kind: "split", opening: false, heading: "Our kitchen", side: "left", buttons: [{ label: "Visit us", href: "https://old.example/visit" }] });
+    const sections = buildSections({ title: "Page", description: "", cover: null, markdown: "", blocks: settleBlocks(blocks, new Map([["https://old.example/kitchen.jpg", { src: "/media/0000000000000001/original.jpg" }]]), new URL("https://old.example/page"), new Map()) });
+    expect(sections.map((section) => section.type)).toEqual(["hero", "text", "image_text"]);
+    expect(sections[2].props).toMatchObject({ heading: "Our kitchen", imageSide: "left", image: { src: "/media/0000000000000001/original.jpg", alt: "The kitchen" } });
+    expect(sections[2].props.body).toBe("We cook in the old ferry terminal, six days a week.\n\n- Soup\n- Bread\n\n[Visit us](https://old.example/visit)");
+  });
+
+  it("turns a heading, a line and one button into a call to action", () => {
+    const { blocks } = page(`<h1>Page</h1><p>Some words to open the page with, long enough to count.</p><section><h2>Ready to help?</h2><p>Two hours a week is enough.</p><p><a href="/volunteer">Sign up to volunteer</a></p></section>`);
+    expect(blocks.at(-1)).toEqual({ kind: "callout", opening: false, heading: "Ready to help?", text: "Two hours a week is enough.", buttons: [{ label: "Sign up to volunteer", href: "https://old.example/volunteer" }] });
+    const sections = buildSections({ title: "Page", description: "", cover: null, markdown: "", blocks });
+    expect(sections.at(-1)).toEqual({ type: "cta", props: { heading: "Ready to help?", text: "Two hours a week is enough.", buttonLabel: "Sign up to volunteer", buttonHref: "https://old.example/volunteer", tone: "tint" } });
+  });
+
+  it("leaves ordinary writing as text", () => {
+    const article = page(
+      `<h1>Our story</h1><div class="content"><p>We began in 2015 with one stove. Read <a href="/history">the long version</a> if you like.</p>
+       <h2>The early years</h2><p>Four volunteers cooked for twenty people.</p><ul><li><a href="/a">First link</a></li><li><a href="/b">Second link</a></li></ul>
+       <h2>Today</h2><p>Sixty volunteers cook for four hundred.</p><blockquote>The best soup in town.</blockquote></div>`,
+    );
+    expect(article.blocks.map((block) => block.kind)).toEqual(["text"]);
+    expect(article.blocks[0]).toEqual({ kind: "text", markdown: article.markdown });
+
+    // Parts of a page that each have a heading are sections to read, not cards.
+    const parts = page(`<h1>Page</h1><section><h2>One</h2><p>${"Words about the first thing. ".repeat(4)}</p></section><section><h2>Two</h2><p>${"Words about the second thing. ".repeat(4)}</p></section>`);
+    expect(parts.blocks.map((block) => block.kind)).toEqual(["text"]);
+
+    // A plain list stays a list.
+    const list = page(`<h1>Page</h1><p>We need the following things for the kitchen this winter.</p><ul class="needs"><li class="need">Large pots</li><li class="need">Wooden spoons</li><li class="need">Aprons</li></ul>`);
+    expect(list.blocks.map((block) => block.kind)).toEqual(["text"]);
+    expect(list.blocks[0]).toMatchObject({ markdown: expect.stringContaining("- Large pots\n- Wooden spoons\n- Aprons") });
+  });
+
+  it("does not mistake other forms for a sign-up box", () => {
+    const login = page(`<h1>Sign in</h1><form><h2>Members</h2><input type="email" name="email"><input type="password" name="password"><button>Sign in</button></form>`);
+    expect(login.blocks.some((block) => block.kind === "signup")).toBe(false);
+    const contact = page(`<h1>Contact</h1><form><h2>Write to us</h2><input name="name"><input type="email" name="email"><textarea name="message"></textarea><button>Send</button></form>`);
+    expect(contact.blocks.some((block) => block.kind === "signup")).toBe(false);
+    const search = page(`<h1>Search</h1><form><h2>Find a recipe</h2><input type="search" name="q"><button>Search</button></form>`);
+    expect(search.blocks.some((block) => block.kind === "signup")).toBe(false);
+  });
+
+  it("reads cards that are links as a whole, and quotes marked as quotes", () => {
+    const { blocks } = page(
+      `<h1>Page</h1><h2>Latest</h2><ul><li><a href="/blog/one"><img src="/one.jpg" alt="Pot"><h3>One pot</h3><p>The stew that started it all.</p></a></li><li><a href="/blog/two"><h3>Two loaves</h3><p>Bread for forty.</p></a></li></ul>
+       <div class="reviews"><div class="review"><blockquote>They fed my family all winter.</blockquote><p>Lena</p></div><div class="review"><blockquote>Warm food and warm people.</blockquote><p>Tomas, neighbour</p></div></div>`,
+    );
+    expect(blocks.map((block) => block.kind)).toEqual(["cards", "quotes"]);
+    expect(blocks[0]).toMatchObject({ heading: "Latest", items: [{ title: "One pot", link: { label: "", href: "https://old.example/blog/one" }, picture: { src: "https://old.example/one.jpg", alt: "Pot" } }, { title: "Two loaves", picture: null }] });
+    expect(blocks[1]).toMatchObject({ heading: "", items: [{ quote: "They fed my family all winter.", name: "Lena", role: "" }, { name: "Tomas", role: "neighbour" }] });
+  });
+
+  it("copes with a page nested very deeply or with a great many parts", () => {
+    const deep = page(`<h1>Page</h1>${"<div>".repeat(120)}<p>Words at the bottom of a deep page, long enough to count.</p>${"</div>".repeat(120)}`);
+    expect(deep.blocks).toEqual([{ kind: "text", markdown: "Words at the bottom of a deep page, long enough to count." }]);
+    const many = page(`<h1>Page</h1>${Array.from({ length: 200 }, (_, index) => `<section><h2>Part ${index}</h2><p>Line.</p><a href="/p${index}">Go</a></section>`).join("")}`);
+    expect(many.blocks.length).toBeLessThanOrEqual(61);
   });
 });

@@ -177,6 +177,12 @@ export default async function CopyReportPage({ params }: { params: Promise<{ id:
                   <strong>Blog categories:</strong> {report.categories.map((category) => category.name).join(", ")}
                 </p>
               ) : null}
+              {report.testimonials ? (
+                <p>
+                  <strong>Testimonials:</strong> {report.testimonials} {report.testimonials === 1 ? "person" : "people"} quoted on the
+                  old site, saved under Testimonials.
+                </p>
+              ) : null}
               {report.leftBehind.forms + report.leftBehind.embeds > 0 ? (
                 <p className="text-sm text-muted">
                   The old pages also hold {report.leftBehind.forms} {report.leftBehind.forms === 1 ? "form" : "forms"} and{" "}

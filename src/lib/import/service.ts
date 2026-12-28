@@ -13,7 +13,7 @@ import { getDb, schema } from "@/lib/db";
 import { addPicture, preparePicture } from "@/lib/media/service";
 import { getSettings, saveSettings } from "@/lib/settings/service";
 import { checkSourceUrl, pageKey, sameSite } from "./addresses";
-import { type PictureMap, buildSections, hasPagesBeneath, placeFor, plainPath, remapLink, remapLinks, rewritePictures, siteShape } from "./build";
+import { type PictureMap, buildSections, hasPagesBeneath, placeFor, plainPath, quotesOf, remapLink, remapLinks, rewritePictures, settleBlocks, siteShape } from "./build";
 import { type ExtractedPage, PageUnreadable, extractPage, extractSite, sitemapLinks } from "./extract";
 import { FetchRefused, safeGet } from "./safe-fetch";
 
@@ -34,6 +34,7 @@ const items = schema.contentItems;
 export const PAGE_LIMITS = [10, 25, 50, 100, 200] as const;
 export const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PICTURES = 300;
+const MAX_TESTIMONIALS = 60;
 const TIME_BUDGET_MS = 15 * 60_000;
 const STALE_AFTER_MS = 20 * 60_000;
 const PAUSE_MS = Number(process.env.IMPORT_PAUSE_MS ?? 250);
@@ -61,6 +62,8 @@ export type ImportReport = {
   };
   /** Blog categories made from the old site's lists of posts. */
   categories?: { name: string; slug: string }[];
+  /** How many people quoted on the old site were saved as testimonials. */
+  testimonials?: number;
   pages: ImportedPage[];
   skipped: { source: string; reason: string }[];
   pictures: { copied: number; failed: number };
@@ -358,9 +361,12 @@ async function runImport(id: string, actor: Actor): Promise<void> {
         continue;
       }
       if (!isHome && entry.page.words < 15 && entry.page.pictures.length === 0) {
+        // A calendar is usually drawn by scripts. The new site has its own list of events, so links follow there.
+        const events = /^\/(calendar|events?|agenda|schedule)$/i.test(plain);
+        if (events) remember(sourcePath, "/events");
         report.skipped.push({
           source: entry.source.toString(),
-          reason: "Almost no text was found. The page may be drawn by scripts, which the copier cannot read.",
+          reason: `Almost no text was found. The page may be drawn by scripts, which the copier cannot read.${events ? " Links to it now lead to the new site's Events page." : ""}`,
         });
         continue;
       }
@@ -425,6 +431,7 @@ async function runImport(id: string, actor: Actor): Promise<void> {
     const logo = site.logo ? await copyPicture(site.logo, `${site.name} logo`) : null;
 
     // 5. Create the drafts.
+    const quoted = new Set<string>();
     for (const [index, entry] of planned.entries()) {
       await note(id, `Creating draft ${index + 1} of ${planned.length}: ${entry.page.title}`);
       const notes: string[] = [];
@@ -437,6 +444,7 @@ async function runImport(id: string, actor: Actor): Promise<void> {
       if (entry.page.markdown.length >= 55_000) notes.push("The page is very long. The end of its text was left out.");
 
       const markdown = remapLinks(rewritePictures(entry.page.markdown, library), entry.source, moved);
+      const blocks = entry.kind === "page" ? settleBlocks(entry.page.blocks, library, entry.source, moved) : [];
       const image = cover ? { src: cover.src, alt: entry.page.title } : undefined;
       const data =
         entry.kind === "post"
@@ -458,11 +466,33 @@ async function runImport(id: string, actor: Actor): Promise<void> {
                 description: entry.page.description,
                 cover: image ?? null,
                 markdown,
+                blocks,
               }),
             };
       try {
         const item = await createItem(actor, { type: entry.kind, slug: entry.slug, data });
         await getDb().update(items).set({ importId: id }).where(eq(items.id, item.id));
+        // People quoted on the page become testimonials, each one once.
+        for (const quote of quotesOf(blocks)) {
+          const key = `${quote.name}\n${quote.quote}`.toLowerCase();
+          if (quoted.has(key) || quoted.size >= MAX_TESTIMONIALS) continue;
+          quoted.add(key);
+          try {
+            const testimonial = await createItem(actor, {
+              type: "testimonial",
+              data: {
+                title: quote.name || "A friend of ours",
+                role: quote.role,
+                quote: quote.quote,
+                ...(quote.picture ? { image: { src: quote.picture.src, alt: quote.picture.alt || quote.name } } : {}),
+              },
+            });
+            await getDb().update(items).set({ importId: id }).where(eq(items.id, testimonial.id));
+            report.testimonials = (report.testimonials ?? 0) + 1;
+          } catch (error) {
+            if (!(error instanceof ContentError)) throw error;
+          }
+        }
         report.pages.push({
           source: entry.source.toString(),
           kind: entry.kind,
@@ -598,7 +628,7 @@ export async function publishImport(
   actor: Actor,
   id: string,
   options: { useDetails: boolean },
-): Promise<{ published: number; problems: string[] }> {
+): Promise<{ published: number; testimonials: number; problems: string[] }> {
   await requireCan(actor, "site.import");
   await requireCan(actor, "content.publish");
   if (options.useDetails) await requireCan(actor, "design.edit");
@@ -609,16 +639,18 @@ export async function publishImport(
   const report = asImport(row).report;
 
   const drafts = await getDb()
-    .select({ id: items.id, title: items.title, published: items.published, changed: items.hasUnpublishedChanges })
+    .select({ id: items.id, type: items.type, title: items.title, published: items.published, changed: items.hasUnpublishedChanges })
     .from(items)
     .where(and(eq(items.importId, id), isNull(items.deletedAt)));
   let published = 0;
+  let testimonials = 0;
   const problems: string[] = [];
   for (const draft of drafts) {
     if (draft.published && !draft.changed) continue;
     try {
       await publishItem(actor, draft.id, { note: `Copied from ${new URL(row.sourceUrl).host}` });
-      published += 1;
+      if (draft.type === "testimonial") testimonials += 1;
+      else published += 1;
     } catch (error) {
       problems.push(`${draft.title}: ${error instanceof ContentError ? error.problems[0] : "could not be published."}`);
     }
@@ -657,7 +689,7 @@ export async function publishImport(
     summary: `Published ${published} copied ${published === 1 ? "page" : "pages"} from ${new URL(row.sourceUrl).host}.`,
     details: { id, problems: problems.length },
   });
-  return { published, problems };
+  return { published, testimonials, problems };
 }
 
 /** Moves the drafts of one copy that were never published to the trash, to start over. */

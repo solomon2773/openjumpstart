@@ -3,7 +3,9 @@
  * the right address, and sections in the new design. No network or
  * database code here.
  */
+import { isSafeHref } from "@/lib/content/fields";
 import { RESERVED_FIRST_SEGMENTS, slugify } from "@/lib/content/paths";
+import type { Block, Button, Picture } from "./layout";
 
 export type PictureMap = Map<string, { src: string }>;
 
@@ -40,41 +42,21 @@ function chunks(markdown: string): Chunk[] {
   return list.map((chunk) => ({ ...chunk, body: chunk.body.trim() })).filter((chunk) => chunk.heading || chunk.body);
 }
 
-/**
- * Builds a page in the new design from the text of an old one: an opening
- * block with the title, then one section for each part of the text. Parts
- * with one picture become "picture with text", and parts that are mostly
- * pictures become a gallery.
- */
-export function buildSections(input: {
-  title: string;
-  description: string;
-  cover: { src: string; alt: string } | null;
-  markdown: string;
-}): SectionInput[] {
-  const sections: SectionInput[] = [
-    {
-      type: "hero",
-      props: {
-        heading: input.title,
-        text: input.description.slice(0, 600),
-        ...(input.cover ? { image: input.cover, layout: "split" } : { layout: "center" }),
-      },
-    },
-  ];
-  let parts = chunks(input.markdown);
+/** Sections for a run of plain text: one per heading, with pictures placed beside or after the words. */
+function textSections(markdown: string, state: { side: "right" | "left" }): SectionInput[] {
+  const sections: SectionInput[] = [];
+  let parts = chunks(markdown);
   if (parts.length > 40) {
     // A very long page keeps its first parts as sections and the rest as one block of text.
     const rest = parts.slice(39).map((part) => (part.heading ? `## ${part.heading}\n\n${part.body}` : part.body)).join("\n\n");
     parts = [...parts.slice(0, 39), { heading: "", body: rest }];
   }
-  let side: "right" | "left" = "right";
   for (const part of parts) {
     const pictures = [...part.body.matchAll(PICTURE)].map((match) => ({ src: match[2], alt: unescape(match[1]).slice(0, 300) }));
     const words = part.body.replace(PICTURE, "").replace(/\n{3,}/g, "\n\n").trim();
     if (pictures.length === 1 && words.length >= 40) {
-      sections.push({ type: "image_text", props: { heading: part.heading, body: words, image: pictures[0], imageSide: side } });
-      side = side === "right" ? "left" : "right";
+      sections.push({ type: "image_text", props: { heading: part.heading, body: words, image: pictures[0], imageSide: state.side } });
+      state.side = state.side === "right" ? "left" : "right";
     } else if (pictures.length >= 3 && words.length < 200) {
       sections.push({
         type: "gallery",
@@ -83,6 +65,163 @@ export function buildSections(input: {
       if (words) sections.push({ type: "text", props: { heading: "", body: words } });
     } else if (part.body) {
       sections.push({ type: "text", props: { heading: part.heading, body: part.body } });
+    }
+  }
+  return sections;
+}
+
+const escapeLabel = (label: string) => label.replace(/([\\\[\]])/g, "\\$1");
+const asLinks = (buttons: Button[]) => buttons.map((button) => `[${escapeLabel(button.label)}](${button.href})`).join(" ");
+const buttonProps = (buttons: Button[]) => ({
+  ...(buttons[0] ? { primaryLabel: buttons[0].label, primaryHref: buttons[0].href } : {}),
+  ...(buttons[1] ? { secondaryLabel: buttons[1].label, secondaryHref: buttons[1].href } : {}),
+});
+
+/**
+ * Makes the parts of a copied page ready for the new site: pictures point
+ * at their library copies, links at the pages' new addresses. A picture
+ * that could not be copied is taken out, and a part that needed it becomes
+ * a plainer one.
+ */
+export function settleBlocks(blocks: Block[], library: PictureMap, source: URL, moved: Map<string, string>): Block[] {
+  const picture = (given: Picture | null): Picture | null => {
+    const copy = given ? library.get(given.src) : undefined;
+    return given && copy ? { src: copy.src, alt: given.alt } : null;
+  };
+  const button = (given: Button): Button | null => {
+    const href = remapLink(given.href, source, moved);
+    return href && isSafeHref(href) ? { label: given.label, href } : null;
+  };
+  const buttons = (given: Button[]) => given.map(button).filter((kept): kept is Button => kept !== null);
+  const text = (markdown: string) => remapLinks(rewritePictures(markdown, library), source, moved);
+
+  return blocks.flatMap((block): Block[] => {
+    switch (block.kind) {
+      case "text": {
+        const markdown = text(block.markdown);
+        return markdown ? [{ kind: "text", markdown }] : [];
+      }
+      case "split": {
+        const copy = picture(block.picture);
+        const kept = buttons(block.buttons);
+        if (copy) return [{ ...block, markdown: text(block.markdown), picture: copy, buttons: kept }];
+        // Without its picture it is a heading, words and buttons.
+        if (block.opening && kept.length > 0 && block.plain.length <= 400) {
+          return [{ kind: "callout", opening: true, heading: block.heading, text: block.plain, buttons: kept }];
+        }
+        const markdown = [block.heading ? `## ${block.heading}` : "", text(block.markdown), asLinks(kept)].filter(Boolean).join("\n\n");
+        return markdown ? [{ kind: "text", markdown }] : [];
+      }
+      case "callout":
+        return [{ ...block, buttons: buttons(block.buttons) }];
+      case "cards":
+        return [{ ...block, items: block.items.map((item) => ({ ...item, picture: picture(item.picture), link: item.link ? button(item.link) : null })) }];
+      case "quotes":
+        return [{ ...block, items: block.items.map((item) => ({ ...item, picture: picture(item.picture) })) }];
+      default:
+        return [block];
+    }
+  });
+}
+
+/** The people quoted on a page. They become testimonials on the new site. */
+export function quotesOf(blocks: Block[]) {
+  return blocks.flatMap((block) => (block.kind === "quotes" ? block.items : []));
+}
+
+/**
+ * Builds a page in the new design from an old one, keeping how the old
+ * page was arranged: its opening block with picture and buttons, text
+ * beside pictures, rows of cards, quotes and the sign-up box. Plain text
+ * becomes one section for each of its headings.
+ *
+ * Without "blocks" only the text is used, as one opening block and then
+ * the text sections.
+ */
+export function buildSections(input: {
+  title: string;
+  description: string;
+  cover: { src: string; alt: string } | null;
+  markdown: string;
+  blocks?: Block[];
+}): SectionInput[] {
+  const blocks: Block[] = input.blocks ?? [{ kind: "text", markdown: input.markdown }];
+  const state = { side: "right" as "right" | "left" };
+  const sections: SectionInput[] = [];
+  const alt = (picture: Picture, fallback: string) => ({ src: picture.src, alt: picture.alt || fallback || input.title });
+
+  // The page opens with its own first block when that is a heading with a picture or buttons.
+  const first = blocks[0];
+  let rest = blocks;
+  if (first?.kind === "split" && first.plain.length <= 600 && (first.opening || first.heading)) {
+    sections.push({
+      type: "hero",
+      props: { heading: first.heading || input.title, text: first.plain, ...buttonProps(first.buttons), image: alt(first.picture, first.heading), layout: "split" },
+    });
+    rest = blocks.slice(1);
+  } else if (first?.kind === "callout" && first.opening) {
+    sections.push({
+      type: "hero",
+      props: {
+        heading: first.heading || input.title,
+        text: first.text,
+        ...buttonProps(first.buttons),
+        ...(input.cover ? { image: input.cover, layout: "split" } : { layout: "center" }),
+      },
+    });
+    rest = blocks.slice(1);
+  } else {
+    sections.push({
+      type: "hero",
+      props: {
+        heading: input.title,
+        text: input.description.slice(0, 600),
+        ...(input.cover ? { image: input.cover, layout: "split" } : { layout: "center" }),
+      },
+    });
+  }
+
+  for (const block of rest) {
+    switch (block.kind) {
+      case "text":
+        sections.push(...textSections(block.markdown, state));
+        break;
+      case "split": {
+        const body = [block.markdown, asLinks(block.buttons)].filter(Boolean).join("\n\n");
+        sections.push({ type: "image_text", props: { heading: block.heading, body, image: alt(block.picture, block.heading), imageSide: block.side } });
+        state.side = block.side === "right" ? "left" : "right";
+        break;
+      }
+      case "callout":
+        if (block.buttons.length === 1) {
+          sections.push({ type: "cta", props: { heading: block.heading, text: block.text, buttonLabel: block.buttons[0].label, buttonHref: block.buttons[0].href, tone: "tint" } });
+        } else {
+          const body = [block.text, asLinks(block.buttons)].filter(Boolean).join("\n\n");
+          if (body) sections.push({ type: "text", props: { heading: block.heading, body } });
+        }
+        break;
+      case "cards":
+        sections.push({
+          type: "cards",
+          props: {
+            heading: block.heading,
+            intro: block.intro,
+            items: block.items.slice(0, 24).map((item) => ({
+              title: item.title,
+              text: item.text,
+              ...(item.picture ? { image: alt(item.picture, item.title) } : {}),
+              ...(item.link ? { linkLabel: item.link.label || "Read more", href: item.link.href } : {}),
+            })),
+          },
+        });
+        break;
+      case "quotes":
+        // The quotes themselves are saved as testimonials, which this section shows.
+        sections.push({ type: "testimonials", props: { heading: block.heading, count: Math.min(12, Math.max(1, block.items.length)) } });
+        break;
+      case "signup":
+        sections.push({ type: "newsletter", props: { heading: block.heading, text: block.text } });
+        break;
     }
   }
   return sections;

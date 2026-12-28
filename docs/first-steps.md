@@ -132,9 +132,20 @@ dropped and the page lives at `/about`. Posts move under `/blog`, and a page
 that only listed posts becomes a blog category. Once the copy is published,
 the old addresses redirect to the new ones.
 
-**What is not:** the old design, forms and sign-ups, member-only pages,
+**How pages are arranged:** the copy keeps the arrangement of the old page
+where it can tell what it is, in the new design. An opening block with a
+picture and buttons stays one. Text beside a picture stays beside it, on
+the same side. A row of similar boxes becomes a row of cards, each with its
+link. A box for joining a mailing list becomes this site's own sign-up box,
+which adds people to the mailing list here. People quoted on the old site
+are saved under **Testimonials**. Everything else comes over as text, one
+section for each heading. Open a copied page in the **Design view** to
+change any of it.
+
+**What is not:** the old colors and fonts, other forms, member-only pages,
 payments, and embedded videos. Pages that are drawn entirely by scripts in
-the browser come out empty and are listed as skipped.
+the browser come out empty and are listed as skipped. Links to a calendar
+that was drawn that way lead to this site's Events page.
 
 When it finishes you get a report with every old page next to its new
 draft. Open each pair, compare, and edit the draft where needed.

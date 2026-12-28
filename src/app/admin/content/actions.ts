@@ -292,7 +292,7 @@ export async function proveSiteCopy(id: string): Promise<Result> {
 
 export async function publishSiteCopy(id: string, _previous: Result | undefined, formData: FormData): Promise<Result> {
   return attempt(async () => {
-    const { published, problems } = await publishImport(await requireActor(), id, {
+    const { published, testimonials, problems } = await publishImport(await requireActor(), id, {
       useDetails: formData.get("useDetails") === "on",
     });
     if (problems.length > 0) {
@@ -301,7 +301,8 @@ export async function publishSiteCopy(id: string, _previous: Result | undefined,
         [`Published ${published}. ${problems.length} could not be published and stay drafts.`, ...problems],
       );
     }
-    return `Published ${published} ${published === 1 ? "page" : "pages"}. They are live now.`;
+    const people = testimonials > 0 ? ` and ${testimonials} ${testimonials === 1 ? "testimonial" : "testimonials"}` : "";
+    return `Published ${published} ${published === 1 ? "page" : "pages"}${people}. They are live now.`;
   });
 }
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { getDb, schema } from "@/lib/db";
 import { type SettingsKey, type SettingsValues, settingsStorageKey, withDefaults } from "@/lib/settings/definitions";
@@ -90,7 +90,9 @@ export async function listPublished(type: ContentType, locale?: string): Promise
   const rows = await getDb()
     .select()
     .from(items)
-    .where(and(eq(items.type, type), inLanguage(plan, locale), isNull(items.deletedAt), isNotNull(items.published)));
+    .where(and(eq(items.type, type), inLanguage(plan, locale), isNull(items.deletedAt), isNotNull(items.published)))
+    // Always the same order, newest first, so a list that shows only a few shows the same few every time.
+    .orderBy(desc(items.publishedAt), desc(items.createdAt), items.id);
   return rows.map((row) => toPublic(row));
 }
 

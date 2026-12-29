@@ -2,6 +2,8 @@
 
 import { useSearchParams } from "next/navigation";
 import { useId, useState } from "react";
+import type { Words } from "@/lib/site/words/en";
+import { fill } from "@/lib/site/words/fill";
 
 type Project = { slug: string; title: string };
 
@@ -25,7 +27,10 @@ export function DonateForm({
   paypal,
   projects,
   fixedProject,
+  words: w,
 }: {
+  /** The form's words in the language of the page. */
+  words: Words;
   amounts: number[];
   currencySymbol: string;
   allowCustom: boolean;
@@ -45,9 +50,9 @@ export function DonateForm({
   const [busy, setBusy] = useState<string>();
   const [problem, setProblem] = useState(
     params.get("problem") === "2"
-      ? "The PayPal donation was not completed, and nothing was charged. Please try again."
+      ? w.paypalNotCompleted
       : params.get("problem")
-        ? "Something was not right with the form. Please check it and try again."
+        ? w.formProblem
         : "",
   );
   const id = useId();
@@ -66,9 +71,9 @@ export function DonateForm({
         window.location.assign(answer.url);
         return;
       }
-      setProblem(answer.error ?? "Something went wrong. Please try again.");
+      setProblem(answer.error ?? w.wentWrong);
     } catch {
-      setProblem("The payment service could not be reached. Please check your connection and try again.");
+      setProblem(w.cannotReach);
     }
     setBusy(undefined);
   }
@@ -80,10 +85,10 @@ export function DonateForm({
       ) : projects.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-project`} className="text-[15px] font-semibold">
-            What should your gift support?
+            {w.whatSupport}
           </label>
           <select id={`${id}-project`} name="project" value={project} onChange={(e) => setProject(e.target.value)} className={input}>
-            <option value="">Where it is needed most</option>
+            <option value="">{w.whereNeeded}</option>
             {projects.map((entry) => (
               <option key={entry.slug} value={entry.slug}>
                 {entry.title}
@@ -95,22 +100,22 @@ export function DonateForm({
 
       {allowMonthly && stripe ? (
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 text-[15px] font-semibold">How often</legend>
+          <legend className="mb-2 text-[15px] font-semibold">{w.howOften}</legend>
           <div className="grid grid-cols-2 gap-3">
             <label className={choice}>
               <input type="radio" name="frequency" value="once" checked={!monthly} onChange={() => setMonthly(false)} className="sr-only" />
-              One time
+              {w.oneTime}
             </label>
             <label className={choice}>
               <input type="radio" name="frequency" value="monthly" checked={monthly} onChange={() => setMonthly(true)} className="sr-only" />
-              Monthly
+              {w.monthly}
             </label>
           </div>
         </fieldset>
       ) : null}
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 text-[15px] font-semibold">Amount</legend>
+        <legend className="mb-2 text-[15px] font-semibold">{w.amount}</legend>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {amounts.map((value) => (
             <label key={value} className={choice}>
@@ -133,7 +138,7 @@ export function DonateForm({
         {allowCustom ? (
           <div className="mt-1 flex flex-col gap-1.5">
             <label htmlFor={`${id}-custom`} className="text-sm text-muted">
-              Or another amount ({currencySymbol})
+              {fill(w.otherAmount, { symbol: currencySymbol.trim() })}
             </label>
             <input
               id={`${id}-custom`}
@@ -152,18 +157,17 @@ export function DonateForm({
       <div className="flex flex-wrap gap-3">
         {stripe ? (
           <button type="submit" name="provider" value="stripe" disabled={Boolean(busy)} className={`${payButton} bg-accent text-on-accent hover:brightness-95`}>
-            {busy === "stripe" ? "Opening the payment page…" : monthly ? "Give monthly by card" : "Donate by card"}
+            {busy === "stripe" ? w.openingPayment : monthly ? w.giveMonthlyCard : w.donateByCard}
           </button>
         ) : null}
         {paypal && !monthly ? (
           <button type="submit" name="provider" value="paypal" disabled={Boolean(busy)} className={`${payButton} border-[1.5px] border-ink bg-surface text-ink hover:bg-tint`}>
-            {busy === "paypal" ? "Opening PayPal…" : "Donate with PayPal"}
+            {busy === "paypal" ? w.openingPayPal : w.donateWithPayPal}
           </button>
         ) : null}
       </div>
       <p className="text-sm text-muted">
-        You will finish on the secure page of {stripe && paypal ? "Stripe or PayPal" : stripe ? "Stripe" : "PayPal"}. This site never sees your card
-        or account details.
+        {fill(w.finishOn, { who: stripe && paypal ? w.stripeOrPayPal : stripe ? "Stripe" : "PayPal" })}
       </p>
       {problem ? (
         <p role="alert" className="rounded-control bg-bad-tint px-4 py-3 font-semibold text-bad">

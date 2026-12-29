@@ -115,7 +115,11 @@ test("visitors switch between the two languages", async ({ baseURL }) => {
   await expect(page.getByText("14 de marzo de 2027")).toBeVisible();
   await expect(page.locator(".site-theme").first()).toHaveAttribute("lang", "es");
   await expect(page.getByRole("main").getByRole("link", { name: "cómo donar" })).toHaveAttribute("href", "/es/giving");
-  await expect(languages.getByRole("link", { name: "English", exact: true })).toHaveAttribute("href", "/en/blog/harvest-day");
+  // On the Spanish page the switcher itself is named in Spanish.
+  await expect(page.getByRole("navigation", { name: "Idioma" }).getByRole("link", { name: "English", exact: true })).toHaveAttribute(
+    "href",
+    "/en/blog/harvest-day",
+  );
 
   // Search engines are told about both versions, and which one is the default.
   const html = await (await page.request.get("/es/blog/harvest-day")).text();
@@ -131,6 +135,19 @@ test("visitors switch between the two languages", async ({ baseURL }) => {
   const sitemap = await (await page.request.get("/sitemap.xml")).text();
   expect(sitemap).toContain(`${baseURL}/en/blog/harvest-day</loc>`);
   expect(sitemap).toContain(`${baseURL}/es/blog/harvest-day</loc>`);
+
+  // The site's own words are in the page's language too.
+  await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeAttached();
+  await page.goto("/es/events");
+  await expect(page).toHaveTitle(/^Eventos · /);
+  await expect(page.getByRole("heading", { level: 1, name: "Eventos" })).toBeVisible();
+  await expect(page.getByText("No hay eventos próximos por ahora. Vuelve a consultar pronto.")).toBeVisible();
+  const missing = await page.goto("/es/no-such-page");
+  expect(missing?.status()).toBe(404);
+  await expect(page.getByRole("heading", { level: 1, name: "Página no encontrada" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ir a la página de inicio" })).toHaveAttribute("href", "/es");
+  await page.goto("/en/no-such-page");
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
 
   // Each language lists only what is written in it.
   await page.goto("/es/blog");

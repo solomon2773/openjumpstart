@@ -8,6 +8,7 @@ import {
   shownUnder,
   splitAddress,
 } from "@/lib/site/languages";
+import { ALL_WORDS, fill, wordsFor } from "@/lib/site/words";
 
 const one = languagePlan({ languages: [{ code: "en", name: "English" }], inAddress: false });
 const oneShown = languagePlan({ languages: [{ code: "en", name: "English" }], inAddress: true });
@@ -116,5 +117,37 @@ describe("reading the language from an address", () => {
     expect(isRightToLeft("he")).toBe(true);
     expect(isRightToLeft("es")).toBe(false);
     expect(isRightToLeft("arn")).toBe(false);
+  });
+});
+
+describe("the site's own words", () => {
+  const blanks = (sentence: string) => (sentence.match(/\{\w+\}/g) ?? []).sort().join(" ");
+
+  it("has every word in every language, with the same blanks to fill", () => {
+    const english = ALL_WORDS.en;
+    for (const [code, words] of Object.entries(ALL_WORDS)) {
+      expect(Object.keys(words).sort(), code).toEqual(Object.keys(english).sort());
+      for (const key of Object.keys(english) as (keyof typeof english)[]) {
+        expect(words[key].trim(), `${code}.${key}`).not.toBe("");
+        expect(blanks(words[key]), `${code}.${key}`).toBe(blanks(english[key]));
+      }
+    }
+  });
+
+  it("uses the language of a regional code, and English for a language it does not know", () => {
+    expect(wordsFor("es").learnMore).toBe("Más información");
+    expect(wordsFor("es-mx").learnMore).toBe("Más información");
+    expect(wordsFor("zh").donate).toBe("捐款");
+    expect(wordsFor("zh-hant").navLanguage).toBe("語言");
+    expect(wordsFor("sw").learnMore).toBe("Learn more");
+    expect(wordsFor(undefined).learnMore).toBe("Learn more");
+    expect(wordsFor("").learnMore).toBe("Learn more");
+  });
+
+  it("fills the blanks in a sentence", () => {
+    expect(fill("Learn more about {title}", { title: "Coding" })).toBe("Learn more about Coding");
+    expect(fill("{raised} raised of {goal}", { raised: "$10", goal: "$50" })).toBe("$10 raised of $50");
+    // A blank nobody filled stays visible instead of vanishing.
+    expect(fill("Hello {name}", {})).toBe("Hello {name}");
   });
 });

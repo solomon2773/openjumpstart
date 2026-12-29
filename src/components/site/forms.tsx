@@ -1,5 +1,6 @@
 import { GiveBox } from "./donate-page";
 import { Band, SectionHeading } from "./parts";
+import { siteLanguage, words } from "@/lib/site/locale";
 import { NewsletterForm } from "./visitor-forms";
 
 /**
@@ -14,20 +15,25 @@ export function DonateSection({ props }: { props: Props }) {
   const project = text(props.project);
   return (
     <Band tone="tint" narrow>
-      <SectionHeading heading={text(props.heading) || "Support our work"} intro={text(props.text)} />
+      <SectionHeading heading={text(props.heading) || words().supportOurWork} intro={text(props.text)} />
       <GiveBox project={project || undefined} />
     </Band>
   );
 }
 
 export function NewsletterSection({ props }: { props: Props }) {
+  const w = words();
   return (
     <Band tone="tint" narrow>
       <SectionHeading
-        heading={text(props.heading) || "Stay in touch"}
-        intro={text(props.text) || "Get our news and stories by email, a few times a year."}
+        heading={text(props.heading) || w.stayInTouch}
+        intro={text(props.text) || w.newsIntro}
       />
-      <NewsletterForm buttonLabel={text(props.buttonLabel) || "Sign up"} />
+      <NewsletterForm
+        buttonLabel={text(props.buttonLabel) || w.signUp}
+        language={siteLanguage().locale}
+        words={{ yourEmail: w.yourEmail, signingUp: w.signingUp, newsNote: w.newsNote }}
+      />
     </Band>
   );
 }

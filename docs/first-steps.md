@@ -53,8 +53,14 @@ A new site is in English, with addresses such as `/about`. Under
   Removing a language does not delete anything: visitors no longer see
   what was written in it, and it is back when you add the language again.
 
-Translating is done by people, or by the assistant when you ask it to in
-chat. Nothing is translated by itself.
+- The site's own words, such as "Learn more", "Upcoming" and the labels of
+  the donation and sign-up forms, come in English, Spanish, French and
+  Chinese (simplified and traditional). A page in another language shows
+  them in English. A developer adds a language by translating one small
+  file in `src/lib/site/words`.
+
+Translating your pages is done by people, or by the assistant when you ask
+it to in chat. Nothing is translated by itself.
 
 ## 3. Invite coworkers
 

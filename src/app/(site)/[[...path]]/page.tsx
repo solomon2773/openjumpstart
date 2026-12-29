@@ -13,6 +13,7 @@ import { type PublicItem, getPublicSettings } from "@/lib/content/public";
 import { itemData, organizationData, safeJson, websiteData } from "@/lib/seo/documents";
 import { getEnv } from "@/lib/env";
 import { setSiteLanguage } from "@/lib/site/locale";
+import { wordsFor } from "@/lib/site/words";
 import { languageLinks, pathOf, resolveRoute } from "@/lib/site/router";
 
 /**
@@ -38,6 +39,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const base = getEnv().SITE_URL.replace(/\/$/, "");
   const url = `${base}${pathOf(segments) === "/" ? "" : pathOf(segments)}`;
 
+  const w = wordsFor(locale);
   let title = "";
   let description = site.tagline;
   let picture = "";
@@ -49,13 +51,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     picture = (data.image as { src?: string } | undefined)?.src ?? "";
     hidden = data.noindex === true;
   } else if (route.kind === "blog") {
-    title = route.category ? route.category.name : "Blog";
+    title = route.category ? route.category.name : w.blog;
     description = route.category?.description || description;
-  } else if (route.kind === "events") title = "Events";
-  else if (route.kind === "programs") title = "Programs";
-  else if (route.kind === "donate") title = "Donate";
+  } else if (route.kind === "events") title = w.events;
+  else if (route.kind === "programs") title = w.programs;
+  else if (route.kind === "donate") title = w.donate;
   else if (route.kind === "not_found") {
-    return { title: { absolute: `Page not found · ${site.name}` }, robots: { index: false } };
+    return { title: { absolute: `${w.pageNotFound} · ${site.name}` }, robots: { index: false } };
   }
 
   const fullTitle = title

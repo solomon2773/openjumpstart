@@ -4,7 +4,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { getPublicSettings } from "@/lib/content/public";
 import type { LinkItem } from "@/lib/settings/definitions";
 import { isRightToLeft } from "@/lib/site/languages";
-import { local, siteLanguage } from "@/lib/site/locale";
+import { local, siteLanguage, words } from "@/lib/site/locale";
 import { themeVariables } from "@/lib/theme";
 
 /**
@@ -55,6 +55,7 @@ function NavLinks({ items, className }: { items: LinkItem[]; className: string }
 /** The header and footer around every public page. */
 export async function SiteFrame({ children }: { children: ReactNode }) {
   const { locale, alternates } = siteLanguage();
+  const w = words();
   const [site, menus, theme] = await Promise.all([
     getPublicSettings("site", locale || undefined),
     getPublicSettings("menus", locale || undefined),
@@ -71,7 +72,7 @@ export async function SiteFrame({ children }: { children: ReactNode }) {
         href="#content"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-control focus:bg-ink focus:px-4 focus:py-2 focus:text-white"
       >
-        Skip to the content
+        {w.skip}
       </a>
       <header className="border-b border-line-soft bg-surface">
         <div
@@ -90,7 +91,7 @@ export async function SiteFrame({ children }: { children: ReactNode }) {
               </span>
             )}
           </Link>
-          <nav aria-label="Main" className="flex flex-wrap items-center gap-x-7 gap-y-1">
+          <nav aria-label={w.navMain} className="flex flex-wrap items-center gap-x-7 gap-y-1">
             <NavLinks
               items={menus.header}
               className="py-2.5 text-base font-medium text-ink hover:text-muted"
@@ -106,7 +107,7 @@ export async function SiteFrame({ children }: { children: ReactNode }) {
           </nav>
           {alternates.length > 1 ? (
             // Each language is named in that language, so its speakers recognize it.
-            <nav aria-label="Language" className="flex flex-wrap items-center gap-x-1 gap-y-1 text-sm">
+            <nav aria-label={w.navLanguage} className="flex flex-wrap items-center gap-x-1 gap-y-1 text-sm">
               {alternates.map((language) => (
                 <SmartLink
                   key={language.code}
@@ -142,12 +143,12 @@ export async function SiteFrame({ children }: { children: ReactNode }) {
               {site.phone ? <p className="text-white/80">{site.phone}</p> : null}
             </div>
             {menus.footer.length > 0 ? (
-              <nav aria-label="Footer" className="flex flex-col gap-2">
+              <nav aria-label={w.navFooter} className="flex flex-col gap-2">
                 <NavLinks items={menus.footer} className="text-white hover:underline" />
               </nav>
             ) : null}
             {site.social.length > 0 ? (
-              <nav aria-label="Social media" className="flex flex-col gap-2">
+              <nav aria-label={w.navSocial} className="flex flex-col gap-2">
                 <NavLinks items={site.social} className="text-white hover:underline" />
               </nav>
             ) : null}

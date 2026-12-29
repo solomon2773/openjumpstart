@@ -701,7 +701,11 @@ export async function publishImport(
       // The site looks redirects up in lower case.
       const from = move.from.toLowerCase();
       if (!/^\/[\w\-./%]*$/.test(from) || from === move.to) continue;
-      await getDb().insert(schema.redirects).values({ fromPath: from, toPath: move.to }).onConflictDoNothing();
+      // A redirect left by an earlier copy is replaced, so the newest copy decides where an old address leads.
+      await getDb()
+        .insert(schema.redirects)
+        .values({ fromPath: from, toPath: move.to })
+        .onConflictDoUpdate({ target: schema.redirects.fromPath, set: { toPath: move.to } });
     }
     if (options.useDetails) {
       // The details and the menu are those of the copied language.

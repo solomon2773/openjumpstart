@@ -1,5 +1,6 @@
 import { type Server, createServer } from "node:http";
 import { type Page, expect, test } from "@playwright/test";
+import pg from "pg";
 import sharp from "sharp";
 import { E2E_FAKE_SITE_2 } from "../../playwright.config";
 import { OWNER, expectNotice, openAdmin, signIn, visible } from "./helpers";
@@ -121,6 +122,20 @@ test("the new site starts without a home page", async () => {
   await expect(page.getByRole("heading", { level: 1, name: "Pages" })).toBeVisible();
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "This website is being set up." })).toBeVisible();
+});
+
+test("an earlier copy, from before addresses carried a language, left its redirects behind", async () => {
+  // That copy dropped the language folder, so it sent "/en/…" on to the address without it.
+  const database = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL });
+  await database.connect();
+  try {
+    await database.query(
+      "insert into redirects (from_path, to_path) values ($1, $2), ($3, $4), ($5, $6)",
+      ["/en/blog/recipes", "/blog/recipes", "/en/old-menu", "/old-menu", "/en/giving", "/giving"],
+    );
+  } finally {
+    await database.end();
+  }
 });
 
 test("the page that the address leads to is copied as the home page", async () => {
@@ -264,6 +279,10 @@ test("after publishing, the front page of the site is the copied home page", asy
     expect([301, 307, 308], from).toContain(answer.status());
     expect(new URL(answer.headers().location, baseURL).pathname, from).toBe(to);
   }
+  // A redirect left by the earlier copy never sends an address to itself. Where nothing
+  // lives there any more, the answer is "not found" rather than a loop.
+  const old = await page.request.get("/en/old-menu", { maxRedirects: 0 });
+  expect(old.status()).toBe(404);
   // Search engines are given the addresses with the language.
   const sitemap = await (await page.request.get("/sitemap.xml")).text();
   expect(sitemap).toContain(`${baseURL}/en/about-harbor</loc>`);

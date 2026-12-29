@@ -9,6 +9,10 @@ import {
   listUpcomingEvents,
 } from "@/lib/content/public";
 import { type Section, needsLightText } from "@/lib/content/sections";
+import { siteLanguage } from "@/lib/site/locale";
+
+/** The language whose content the page lists. Undefined lists every language. */
+const shown = () => siteLanguage().locale || undefined;
 import { DonateSection, NewsletterSection } from "./forms";
 import { SmartLink, container } from "./frame";
 import { Band, ButtonLink, SectionHeading, cardBox, cardGrid, displayHeading } from "./parts";
@@ -257,7 +261,7 @@ function Listing({
 
 async function Posts({ props }: { props: Props }) {
   const category = text(props.category);
-  const posts = (await listPosts(category || undefined)).slice(0, count(props.count, 3));
+  const posts = (await listPosts(category || undefined, shown())).slice(0, count(props.count, 3));
   return (
     <Listing
       heading={text(props.heading)}
@@ -270,7 +274,7 @@ async function Posts({ props }: { props: Props }) {
 }
 
 async function Events({ props }: { props: Props }) {
-  const events = (await listUpcomingEvents()).slice(0, count(props.count, 3));
+  const events = (await listUpcomingEvents(shown())).slice(0, count(props.count, 3));
   return (
     <Listing
       heading={text(props.heading)}
@@ -283,7 +287,7 @@ async function Events({ props }: { props: Props }) {
 }
 
 async function Programs({ props }: { props: Props }) {
-  const programs = (await listPublished("program")).sort((a, b) =>
+  const programs = (await listPublished("program", shown())).sort((a, b) =>
     a.createdAt.localeCompare(b.createdAt),
   );
   return (
@@ -299,7 +303,7 @@ async function Programs({ props }: { props: Props }) {
 }
 
 async function Testimonials({ props }: { props: Props }) {
-  const testimonials = (await listPublished("testimonial")).slice(0, count(props.count, 3));
+  const testimonials = (await listPublished("testimonial", shown())).slice(0, count(props.count, 3));
   return (
     <Listing
       tone="tint"

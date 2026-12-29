@@ -7,9 +7,8 @@ import { NoAccess } from "@/components/no-access";
 import { Badge, Card, PageHeading } from "@/components/ui";
 import { removeForever, restoreFromTrash } from "@/app/admin/content/actions";
 import { requireUser, userCan } from "@/lib/auth/session";
-import { publicPath } from "@/lib/content/paths";
 import { searchCheck } from "@/lib/content/search-check";
-import { STATUS_LABELS, listItems, statusOf } from "@/lib/content/service";
+import { STATUS_LABELS, addressOf, currentLanguages, listItems, statusOf } from "@/lib/content/service";
 import { CONTENT_DEFINITIONS, isContentType } from "@/lib/content/types";
 
 export const metadata: Metadata = { title: "Content" };
@@ -31,15 +30,24 @@ export default async function ContentListPage({
   searchParams,
 }: {
   params: Promise<{ type: string }>;
-  searchParams: Promise<{ trash?: string }>;
+  searchParams: Promise<{ trash?: string; language?: string }>;
 }) {
   const user = await requireUser();
   const { type } = await params;
   if (!isContentType(type)) notFound();
   if (!(await userCan(user, "content.draft"))) return <NoAccess />;
   const definition = CONTENT_DEFINITIONS[type];
-  const trash = (await searchParams).trash === "1";
-  const items = await listItems(type, { trashed: trash });
+  const query = await searchParams;
+  const trash = query.trash === "1";
+  const plan = await currentLanguages();
+  const several = plan.list.length > 1;
+  // One language at a time, when the site has more than one.
+  const language = several ? plan.list.find((option) => option.code === query.language) : undefined;
+  const items = await listItems(type, { trashed: trash, locale: language?.code });
+  const nameOf = (code: string) => plan.list.find((option) => option.code === code)?.name ?? code;
+  const listHref = (code?: string) => `/admin/content/${type}${code ? `?language=${code}` : ""}`;
+  const chip = (current: boolean) =>
+    `rounded-full border-[1.5px] px-3.5 py-1.5 text-sm font-semibold ${current ? "border-ink bg-ink text-on-ink" : "border-control-line bg-surface hover:bg-tint"}`;
   const mayTrash = await userCan(user, "content.delete");
   const mayDelete = await userCan(user, "settings.manage");
 
@@ -55,9 +63,33 @@ export default async function ContentListPage({
       />
       {trash ? null : (
         <Card className="p-6">
-          <NewContentForm type={type} label={definition.label} />
+          {/* The key makes the form start again in the language being looked at. */}
+          <NewContentForm
+            key={language?.code ?? "all"}
+            type={type}
+            label={definition.label}
+            languages={plan.list}
+            language={language?.code}
+          />
         </Card>
       )}
+      {several && !trash ? (
+        <nav aria-label="Show one language" className="flex flex-wrap items-center gap-2">
+          <Link href={listHref()} aria-current={language ? undefined : "page"} className={chip(!language)}>
+            All languages
+          </Link>
+          {plan.list.map((option) => (
+            <Link
+              key={option.code}
+              href={listHref(option.code)}
+              aria-current={language?.code === option.code ? "page" : undefined}
+              className={chip(language?.code === option.code)}
+            >
+              {option.name}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
       {items.length === 0 ? (
         <p className="text-muted">{trash ? "The trash is empty." : "Nothing here yet."}</p>
       ) : (
@@ -66,6 +98,7 @@ export default async function ContentListPage({
             <thead>
               <tr>
                 <th scope="col" className={th}>Title</th>
+                {several ? <th scope="col" className={th}>Language</th> : null}
                 {definition.basePath !== null ? <th scope="col" className={th}>Address</th> : null}
                 <th scope="col" className={th}>Status</th>
                 {definition.basePath !== null ? <th scope="col" className={th}>Search check</th> : null}
@@ -88,8 +121,9 @@ export default async function ContentListPage({
                         </Link>
                       )}
                     </th>
+                    {several ? <td className={`${td} whitespace-nowrap`}>{nameOf(item.locale)}</td> : null}
                     {definition.basePath !== null ? (
-                      <td className={`${td} break-all text-muted`}>{publicPath(type, item.slug)}</td>
+                      <td className={`${td} break-all text-muted`}>{addressOf(item, plan)}</td>
                     ) : null}
                     <td className={td}>
                       <Badge tone={STATUS_TONES[status]}>{STATUS_LABELS[status]}</Badge>

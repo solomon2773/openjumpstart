@@ -62,6 +62,20 @@ you publish.
   published version until you publish again.
 - **Schedule** publishes a draft by itself at a time you choose.
 
+## Languages
+
+If the site has more than one language, each item is written in one of
+them, and the lists have a **Language** column and a filter.
+
+- Choose the language when you create an item.
+- To translate, open the item and choose **Translate into …** under
+  **Languages**. You get a draft in the other language that starts as a
+  copy. Rewrite it, preview it, and publish it like any other draft.
+- In chat, ask for it in plain words: "Translate the About page into
+  Spanish and show me the preview."
+- Links you put in text and buttons are written without the language, such
+  as `/about`. The site adds the language of the page by itself.
+
 ## Undo
 
 - **History** on any item lists every published version. Restore any of

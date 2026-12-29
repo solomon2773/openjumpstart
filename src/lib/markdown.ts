@@ -52,7 +52,7 @@ function cleanStyle(tag: string, style: string): string {
  * written by a coworker or by a chat assistant cannot run code in a
  * visitor's browser.
  */
-export function renderMarkdown(source: string): string {
+export function renderMarkdown(source: string, options: { /** Changes where a link leads, for example to add the page's language. */ link?: (href: string) => string } = {}): string {
   const html = isHtml(source) ? source : marked.parse(source, { async: false, gfm: true, breaks: false });
   return sanitizeHtml(html, {
     allowedTags: [
@@ -85,10 +85,8 @@ export function renderMarkdown(source: string): string {
       strike: "s",
       a: (tagName, attribs) => {
         const external = /^https?:\/\//i.test(attribs.href ?? "");
-        return {
-          tagName,
-          attribs: external ? { ...attribs, rel: "noopener noreferrer" } : attribs,
-        };
+        if (external) return { tagName, attribs: { ...attribs, rel: "noopener noreferrer" } };
+        return { tagName, attribs: options.link && attribs.href ? { ...attribs, href: options.link(attribs.href) } : attribs };
       },
       img: (tagName, attribs) => ({ tagName, attribs: { ...attribs, loading: "lazy" } }),
       "*": (tagName, attribs) => {

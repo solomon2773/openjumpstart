@@ -5,6 +5,7 @@
 import { type Field, buildSchema } from "@/lib/content/fields";
 import { CURRENCIES } from "@/lib/donations/rules";
 import type { Action } from "@/lib/permissions";
+import { FIRST_LANGUAGE, type LanguageSettings } from "@/lib/site/languages";
 import { CORNERS, DEFAULT_THEME, FONTS, type Theme } from "@/lib/theme";
 
 export type SettingsDefinition = {
@@ -267,12 +268,55 @@ export const SETTINGS = {
       },
     ],
   },
+  languages: {
+    key: "languages",
+    label: "Languages",
+    description:
+      "The languages the site is written in. The first one is the main language. Each page, post and event is written in one language and can have a translation in the others.",
+    action: "design.edit",
+    chat: true,
+    fields: [
+      {
+        kind: "list",
+        key: "languages",
+        label: "Languages",
+        itemLabel: "Language",
+        max: 20,
+        fields: [
+          {
+            kind: "text",
+            key: "code",
+            label: "Code",
+            help: "The short code used in addresses: en, es, zh, fr, pt-br.",
+            required: true,
+            max: 12,
+          },
+          { kind: "text", key: "name", label: "Name, as visitors see it", help: "For example English, Español, 中文.", required: true, max: 40 },
+        ],
+      },
+      {
+        kind: "boolean",
+        key: "inAddress",
+        label: "Start every address with the language code, as in /en/about",
+        help: "Always on when the site has more than one language. The address without a code then leads to the main language.",
+      },
+    ],
+  },
 } as const satisfies Record<string, SettingsDefinition>;
 
 export type SettingsKey = keyof typeof SETTINGS;
 
 export function isSettingsKey(value: unknown): value is SettingsKey {
   return typeof value === "string" && value in SETTINGS;
+}
+
+/** Settings made of words, which can have their own version for each language. */
+const TRANSLATED: SettingsKey[] = ["site", "menus"];
+export const isTranslatedSetting = (key: SettingsKey) => TRANSLATED.includes(key);
+
+/** The name a setting is stored under: its own, or "menus@es" for the version in one language. */
+export function settingsStorageKey(key: SettingsKey, locale?: string): string {
+  return locale && isTranslatedSetting(key) ? `${key}@${locale}` : key;
 }
 
 export function settingsFields(key: SettingsKey): Field[] {
@@ -332,6 +376,7 @@ export type SettingsValues = {
   theme: Theme;
   donations: DonationSettings;
   assistant: AssistantSettings;
+  languages: LanguageSettings;
 };
 
 const FIRST_VALUES: Record<SettingsKey, Record<string, unknown>> = {
@@ -348,6 +393,7 @@ const FIRST_VALUES: Record<SettingsKey, Record<string, unknown>> = {
   },
   assistant: { provider: "none" },
   search: { visible: true, aiSearch: "allow", aiTraining: "allow", indexNow: false, kind: "NGO" },
+  languages: { languages: [{ ...FIRST_LANGUAGE }], inAddress: false },
 };
 
 /** Fills in anything missing, so a new site works before it is set up. */

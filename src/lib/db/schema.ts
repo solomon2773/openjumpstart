@@ -170,6 +170,10 @@ export const contentItems = pgTable(
     type: text("type").notNull(),
     /** Its address. For a page the whole path; the home page is "". */
     slug: text("slug").notNull(),
+    /** The language it is written in, as a code such as "en". See src/lib/site/languages.ts. */
+    locale: text("locale").notNull().default("en"),
+    /** Shared by an item and its translations. Null while it has none. */
+    translationKey: text("translation_key"),
     /** Copy of the draft title, for lists. */
     title: text("title").notNull(),
     /** The working copy that editors change. */
@@ -196,10 +200,11 @@ export const contentItems = pgTable(
     importId: text("import_id"),
   },
   (table) => [
-    // One live item per address. Items in the trash do not hold an address.
-    uniqueIndex("content_items_type_slug_idx")
-      .on(table.type, table.slug)
+    // One live item per address and language. Items in the trash do not hold an address.
+    uniqueIndex("content_items_type_slug_locale_idx")
+      .on(table.type, table.slug, table.locale)
       .where(sql`${table.deletedAt} is null`),
+    index("content_items_translation_idx").on(table.translationKey),
     index("content_items_type_idx").on(table.type),
   ],
 );

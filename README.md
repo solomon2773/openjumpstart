@@ -18,6 +18,11 @@ Apache 2.0 license.
   look, with an HTML view for people who want it. Each section of a page
   has its own background, alignment, width and spacing, and the design
   view shows the page beside its forms as you type.
+- **More than one language.** Add languages in the admin screen, and every
+  address starts with the language code, as in `/en/about` and `/es/about`.
+  Each page, post and event is written in one language and translated from
+  its editing page or by chat. Visitors switch between the versions, menus
+  can differ by language, and search engines are told which is which.
 - **Editing by chat.** People connect their own assistant (Claude, ChatGPT
   or any other that supports MCP) and ask it to make changes. There is also
   a built-in chat that works with OpenAI, Anthropic, Google, Amazon Bedrock,

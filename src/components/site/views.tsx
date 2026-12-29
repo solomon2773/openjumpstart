@@ -1,7 +1,6 @@
  
 import { GiveBox, ProjectProgress } from "./donate-page";
 import { Picture } from "./picture";
-import Link from "next/link";
 import type { ImageValue } from "@/lib/content/fields";
 import {
   listCategories,
@@ -12,10 +11,14 @@ import {
 } from "@/lib/content/public";
 import type { ContentData, ContentType } from "@/lib/content/types";
 import { EventCard, PostCard, ProgramCard, formatDate, formatDateTime } from "./cards";
-import { container } from "./frame";
+import { SmartLink, container } from "./frame";
 import { Band, ButtonLink, cardGrid, displayHeading } from "./parts";
 import { Prose } from "./prose";
 import { RenderSections } from "./sections";
+import { siteLanguage } from "@/lib/site/locale";
+
+/** The language whose content the page lists. Undefined lists every language. */
+const shown = () => siteLanguage().locale || undefined;
 
 /** The public pages for each kind of content, and the listing pages. */
 
@@ -87,9 +90,9 @@ async function PostView({ data, publishedAt }: { data: ContentData; publishedAt:
               {text(data.authorName) ? ` · ${text(data.authorName)}` : ""}
             </span>
             {mine.map((category) => (
-              <Link key={category.slug} href={`/blog/category/${category.slug}`} className="underline">
+              <SmartLink key={category.slug} href={`/blog/category/${category.slug}`} className="underline">
                 {category.name}
-              </Link>
+              </SmartLink>
             ))}
           </p>
         }
@@ -197,7 +200,7 @@ export async function BlogIndex({
 }: {
   category?: { slug: string; name: string; description: string };
 }) {
-  const [everyPost, everyCategory] = await Promise.all([listPosts(), listCategories()]);
+  const [everyPost, everyCategory] = await Promise.all([listPosts(undefined, shown()), listCategories()]);
   const inCategory = (slug: string) => everyPost.filter((post) => (post.data.categories as string[] | undefined)?.includes(slug));
   const posts = category ? inCategory(category.slug) : everyPost;
   // A category shows up once it has a post that is live.
@@ -213,22 +216,22 @@ export async function BlogIndex({
       <Band>
         {categories.length > 0 ? (
           <nav aria-label="Blog categories" className="flex flex-wrap gap-2">
-            <Link
+            <SmartLink
               href="/blog"
-              aria-current={category ? undefined : "page"}
+              current={!category}
               className={`${chip} ${category ? "border-line bg-surface" : "border-ink bg-ink text-on-ink"}`}
             >
               All posts
-            </Link>
+            </SmartLink>
             {categories.map((c) => (
-              <Link
+              <SmartLink
                 key={c.slug}
                 href={`/blog/category/${c.slug}`}
-                aria-current={category?.slug === c.slug ? "page" : undefined}
+                current={category?.slug === c.slug}
                 className={`${chip} ${category?.slug === c.slug ? "border-ink bg-ink text-on-ink" : "border-line bg-surface"}`}
               >
                 {c.name}
-              </Link>
+              </SmartLink>
             ))}
           </nav>
         ) : null}
@@ -247,7 +250,7 @@ export async function BlogIndex({
 }
 
 export async function EventsIndex() {
-  const [upcoming, past] = await Promise.all([listUpcomingEvents(), listPastEvents()]);
+  const [upcoming, past] = await Promise.all([listUpcomingEvents(shown()), listPastEvents(shown())]);
   return (
     <>
       <TitleBand title="Events" />
@@ -278,7 +281,7 @@ export async function EventsIndex() {
 }
 
 export async function ProgramsIndex() {
-  const programs = (await listPublished("program")).sort((a, b) =>
+  const programs = (await listPublished("program", shown())).sort((a, b) =>
     a.createdAt.localeCompare(b.createdAt),
   );
   return (

@@ -55,6 +55,7 @@ async function AdminFrame({ children }: { children: ReactNode }) {
       { href: "/admin/settings/theme", label: "Design" },
       { href: "/admin/settings/menus", label: "Menus" },
       { href: "/admin/settings/site", label: "Site details" },
+      { href: "/admin/settings/languages", label: "Languages" },
       { href: "/admin/settings/search", label: "Search engines and AI" },
     );
   }

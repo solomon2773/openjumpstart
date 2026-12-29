@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { Suspense } from "react";
 import { getDonationInfo, getPublicSettings, listPublished } from "@/lib/content/public";
 import { formatMoney, progress } from "@/lib/donations/rules";
+import { siteLanguage } from "@/lib/site/locale";
 import { DonateForm } from "./donate-form";
-import { container } from "./frame";
+import { SmartLink, container } from "./frame";
 import { Band, ButtonLink, SectionHeading, cardBox, cardGrid } from "./parts";
 
 const SYMBOLS: Record<string, string> = { usd: "$", eur: "€", gbp: "£", cad: "CA$", aud: "A$", nzd: "NZ$", chf: "CHF " };
@@ -47,7 +47,7 @@ export async function ProjectProgress({
  * Stripe or PayPal, a button to an existing payment link, or nothing yet.
  */
 export async function GiveBox({ project }: { project?: string }) {
-  const [info, projects] = await Promise.all([getDonationInfo(), listPublished("project")]);
+  const [info, projects] = await Promise.all([getDonationInfo(), listPublished("project", siteLanguage().locale || undefined)]);
   const { settings } = info;
   if (settings.mode === "link" && settings.link) {
     return (
@@ -80,8 +80,8 @@ export async function GiveBox({ project }: { project?: string }) {
 export async function DonatePage() {
   const [info, projects, site] = await Promise.all([
     getDonationInfo(),
-    listPublished("project"),
-    getPublicSettings("site"),
+    listPublished("project", siteLanguage().locale || undefined),
+    getPublicSettings("site", siteLanguage().locale || undefined),
   ]);
   const { settings } = info;
   return (
@@ -109,9 +109,9 @@ export async function DonatePage() {
             {projects.map((project) => (
               <article key={project.id} className={`${cardBox} gap-3 p-6`}>
                 <h3 className="font-display text-xl font-bold">
-                  <Link href={`/donate/${project.slug}`} className="hover:underline">
+                  <SmartLink href={`/donate/${project.slug}`} className="hover:underline">
                     {project.data.title}
-                  </Link>
+                  </SmartLink>
                 </h3>
                 {project.data.description ? <p className="text-body">{project.data.description}</p> : null}
                 <ProjectProgress

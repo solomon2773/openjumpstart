@@ -5,7 +5,9 @@ import { SiteFrame } from "@/components/site/frame";
 import { PreviewBridge } from "@/components/site/preview-bridge";
 import { ItemView } from "@/components/site/views";
 import { requireUser, userCan } from "@/lib/auth/session";
-import { STATUS_LABELS, getItem, readPreview, statusOf } from "@/lib/content/service";
+import { STATUS_LABELS, currentLanguages, getItem, readPreview, statusOf } from "@/lib/content/service";
+import { shownUnder } from "@/lib/site/languages";
+import { setSiteLanguage } from "@/lib/site/locale";
 import { CONTENT_DEFINITIONS } from "@/lib/content/types";
 
 export const metadata: Metadata = {
@@ -37,6 +39,9 @@ async function Preview({ params, searchParams }: { params: Promise<{ id: string 
   const search = await searchParams;
   const unsaved = search.unsaved ? await readPreview(user.id, item.id) : null;
   const framed = Boolean(search.frame);
+  // The menus, links and dates around the draft are those of its language.
+  const plan = await currentLanguages();
+  setSiteLanguage(plan, shownUnder(plan, item.locale), []);
   return (
     <>
       {framed ? (

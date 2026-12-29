@@ -13,8 +13,11 @@ export function SettingsEditor({
   settingsKey,
   initial,
   stamp,
+  language,
 }: {
   settingsKey: SettingsKey;
+  /** Saves the version for this language, for the settings that have one per language. */
+  language?: string;
   initial: Values;
   /** The saved version shown. When it changes, the form takes the new values. */
   stamp: number;
@@ -45,7 +48,7 @@ export function SettingsEditor({
           onClick={() =>
             startTransition(async () => {
               setResult(undefined);
-              const outcome = await saveSiteSettings(settingsKey, value);
+              const outcome = await saveSiteSettings(settingsKey, value, language);
               setResult(outcome);
               if (outcome.ok) router.refresh();
             })

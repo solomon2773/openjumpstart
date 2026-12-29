@@ -3,21 +3,33 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { getPublicSettings } from "@/lib/content/public";
 import type { LinkItem } from "@/lib/settings/definitions";
+import { isRightToLeft } from "@/lib/site/languages";
+import { local, siteLanguage } from "@/lib/site/locale";
 import { themeVariables } from "@/lib/theme";
 
-/** A link that works for both pages on this site and other websites. */
+/**
+ * A link that works for both pages on this site and other websites. A
+ * link to a page of this site stays in the language of the page it is on.
+ */
 export function SmartLink({
-  href,
+  href: given,
   className,
   children,
+  current,
+  lang,
 }: {
   href: string;
   className?: string;
   children: ReactNode;
+  /** Marks the link to the page the visitor is on. */
+  current?: boolean;
+  /** The language the link leads to, when that differs from the page's. */
+  lang?: string;
 }) {
+  const href = lang ? given : local(given);
   if (href.startsWith("/")) {
     return (
-      <Link href={href} className={className}>
+      <Link href={href} className={className} aria-current={current ? "page" : undefined} hrefLang={lang} lang={lang}>
         {children}
       </Link>
     );
@@ -42,13 +54,19 @@ function NavLinks({ items, className }: { items: LinkItem[]; className: string }
 
 /** The header and footer around every public page. */
 export async function SiteFrame({ children }: { children: ReactNode }) {
+  const { locale, alternates } = siteLanguage();
   const [site, menus, theme] = await Promise.all([
-    getPublicSettings("site"),
-    getPublicSettings("menus"),
+    getPublicSettings("site", locale || undefined),
+    getPublicSettings("menus", locale || undefined),
     getPublicSettings("theme"),
   ]);
   return (
-    <div style={themeVariables(theme) as CSSProperties} className="site-theme flex flex-1 flex-col">
+    <div
+      style={themeVariables(theme) as CSSProperties}
+      className="site-theme flex flex-1 flex-col"
+      lang={locale || undefined}
+      dir={locale && isRightToLeft(locale) ? "rtl" : undefined}
+    >
       <a
         href="#content"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-control focus:bg-ink focus:px-4 focus:py-2 focus:text-white"
@@ -59,7 +77,7 @@ export async function SiteFrame({ children }: { children: ReactNode }) {
         <div
           className={`${container} flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-3.5`}
         >
-          <Link href="/" className="flex items-center gap-3">
+          <Link href={local("/")} className="flex items-center gap-3">
             {site.logo.src ? (
               <img
                 src={site.logo.src}
@@ -86,6 +104,22 @@ export async function SiteFrame({ children }: { children: ReactNode }) {
               </SmartLink>
             ) : null}
           </nav>
+          {alternates.length > 1 ? (
+            // Each language is named in that language, so its speakers recognize it.
+            <nav aria-label="Language" className="flex flex-wrap items-center gap-x-1 gap-y-1 text-sm">
+              {alternates.map((language) => (
+                <SmartLink
+                  key={language.code}
+                  href={language.href}
+                  lang={language.code}
+                  current={language.current}
+                  className={`rounded-full px-3 py-1.5 font-semibold ${language.current ? "bg-ink text-on-ink" : "text-ink hover:bg-tint"}`}
+                >
+                  {language.name}
+                </SmartLink>
+              ))}
+            </nav>
+          ) : null}
         </div>
       </header>
       <main id="content" className="flex-1">

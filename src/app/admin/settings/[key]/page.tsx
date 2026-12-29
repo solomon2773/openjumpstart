@@ -9,8 +9,9 @@ import { rollbackSiteSettings, testAssistant } from "@/app/admin/content/actions
 import { requireUser, userCan } from "@/lib/auth/session";
 import { getEnv } from "@/lib/env";
 import { secretStatuses } from "@/lib/secrets";
-import { SETTINGS, isSettingsKey } from "@/lib/settings/definitions";
-import { getSettings, listSettingsVersions } from "@/lib/settings/service";
+import Link from "next/link";
+import { SETTINGS, isSettingsKey, isTranslatedSetting } from "@/lib/settings/definitions";
+import { getLanguagePlan, getSettingsFor, hasOwnSettings, listSettingsVersions } from "@/lib/settings/service";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -20,19 +21,67 @@ const dateFormat = new Intl.DateTimeFormat("en", {
   timeZone: "UTC",
 });
 
-export default async function SettingsPage({ params }: { params: Promise<{ key: string }> }) {
+export default async function SettingsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ key: string }>;
+  searchParams: Promise<{ language?: string }>;
+}) {
   const user = await requireUser();
   const { key } = await params;
   if (!isSettingsKey(key)) notFound();
   const definition = SETTINGS[key];
   if (!(await userCan(user, definition.action))) return <NoAccess />;
-  const [value, versions] = await Promise.all([getSettings(key), listSettingsVersions(key)]);
+  // Site details and menus can be written once for each language.
+  const plan = await getLanguagePlan();
+  const asked = (await searchParams).language;
+  const translated = isTranslatedSetting(key) && plan.list.length > 1;
+  const other = translated ? plan.list.find((option) => option.code === asked && option.code !== plan.main) : undefined;
+  const language = other?.code;
+  const [value, versions, own] = await Promise.all([
+    getSettingsFor(key, language),
+    listSettingsVersions(key, language),
+    language ? hasOwnSettings(key, language) : Promise.resolve(true),
+  ]);
   const current = versions[0]?.number;
+  const chip = (now: boolean) =>
+    `rounded-full border-[1.5px] px-3.5 py-1.5 text-sm font-semibold ${now ? "border-ink bg-ink text-on-ink" : "border-control-line bg-surface hover:bg-tint"}`;
 
   return (
     <>
       <PageHeading title={definition.label} lead={`${definition.description} Changes here are live as soon as they are saved.`} />
-      <SettingsEditor key={key} settingsKey={key} stamp={current ?? 0} initial={value} />
+      {translated ? (
+        <nav aria-label="Language" className="flex flex-wrap items-center gap-2">
+          {plan.list.map((option) => {
+            const now = option.code === (language ?? plan.main);
+            return (
+              <Link
+                key={option.code}
+                href={`/admin/settings/${key}${option.code === plan.main ? "" : `?language=${option.code}`}`}
+                aria-current={now ? "page" : undefined}
+                className={chip(now)}
+              >
+                {option.name}
+              </Link>
+            );
+          })}
+        </nav>
+      ) : null}
+      {other && !own ? (
+        <p className="text-body">
+          Pages in {other.name} use the {plan.list[0].name} version until one is saved here. The form below starts
+          from it.
+        </p>
+      ) : null}
+      {key === "languages" ? <LanguagesHelp /> : null}
+      <SettingsEditor
+        key={`${key}-${language ?? ""}`}
+        settingsKey={key}
+        stamp={current ?? 0}
+        initial={value}
+        language={language}
+      />
       {key === "donations" ? <PaymentKeys /> : null}
       {key === "assistant" ? <AssistantKeys /> : null}
       {versions.length > 1 ? (
@@ -47,7 +96,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ key: 
                 </span>
               </p>
               <ActionButton
-                action={rollbackSiteSettings.bind(null, key, version.number)}
+                action={rollbackSiteSettings.bind(null, key, version.number, language)}
                 label={`Restore version ${version.number}`}
                 confirm="This replaces what is in use now."
               />
@@ -56,6 +105,25 @@ export default async function SettingsPage({ params }: { params: Promise<{ key: 
         </div>
       ) : null}
     </>
+  );
+}
+
+/** How languages work, in a few lines above the form. */
+function LanguagesHelp() {
+  return (
+    <Card className="flex flex-col gap-2 p-6 text-body">
+      <p>
+        The first language in the list is the main one. With more than one language, every address starts with
+        the language code, for example /en/about and /es/about, and the main address of the site leads to the
+        main language. A site with one language can show its code in addresses too.
+      </p>
+      <p>
+        Each page, post and other item is written in one language. Open an item to start its translation. Menus
+        and site details can have a version for each language. Changing a language&apos;s code moves what was
+        written in it to the new code. Removing a language does not delete what was written in it: visitors no
+        longer see it, and it is back when the language is added again.
+      </p>
+    </Card>
   );
 }
 

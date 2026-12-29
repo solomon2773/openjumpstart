@@ -1,9 +1,10 @@
  
 import { Picture } from "./picture";
-import Link from "next/link";
 import type { ImageValue } from "@/lib/content/fields";
+import { SmartLink } from "./frame";
 import { type PublicItem, getPublicSettings } from "@/lib/content/public";
 import { publicPath } from "@/lib/content/paths";
+import { siteLanguage } from "@/lib/site/locale";
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const image = (value: unknown): ImageValue => {
@@ -13,12 +14,21 @@ const image = (value: unknown): ImageValue => {
 
 const box = "flex flex-col overflow-hidden rounded-card border border-line bg-surface";
 
-const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
+/** Dates are written the way the page's language writes them. */
+function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const locale = siteLanguage().locale;
+  try {
+    // "en" alone would give a different comma than "en-US" in some versions, so English keeps its old form.
+    return new Intl.DateTimeFormat(!locale || locale === "en" ? "en-US" : locale, options);
+  } catch {
+    return new Intl.DateTimeFormat("en-US", options);
+  }
+}
 
 /** "March 14, 2027". Dates without a time are read as calendar days. */
 export function formatDate(iso: string): string {
   const time = Date.parse(iso);
-  return Number.isNaN(time) ? "" : dateFormat.format(time);
+  return Number.isNaN(time) ? "" : dateFormat({ dateStyle: "long", timeZone: "UTC" }).format(time);
 }
 
 /** A date with its time of day, as typed by the editor. */
@@ -28,11 +38,7 @@ export function formatDateTime(iso: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso);
   if (!match) return formatDate(iso);
   const [, y, m, d, h, min] = match.map(Number);
-  return new Intl.DateTimeFormat("en-US", {
-    dateStyle: "full",
-    timeStyle: "short",
-    timeZone: "UTC",
-  }).format(Date.UTC(y, m - 1, d, h, min));
+  return dateFormat({ dateStyle: "full", timeStyle: "short", timeZone: "UTC" }).format(Date.UTC(y, m - 1, d, h, min));
 }
 
 function CardPicture({ value }: { value: ImageValue }) {
@@ -55,9 +61,9 @@ export function PostCard({ post }: { post: PublicItem }) {
       <div className="flex flex-1 flex-col gap-2 p-6">
         <p className="text-sm text-muted">{date}</p>
         <h3 className="font-display text-xl font-bold">
-          <Link href={href} className="hover:underline">
+          <SmartLink href={href} className="hover:underline">
             {post.data.title}
-          </Link>
+          </SmartLink>
         </h3>
         {post.data.description ? <p className="text-body">{post.data.description}</p> : null}
       </div>
@@ -75,9 +81,9 @@ export function EventCard({ event }: { event: PublicItem }) {
           {formatDateTime(text(event.data.startsAt))}
         </p>
         <h3 className="font-display text-xl font-bold">
-          <Link href={href} className="hover:underline">
+          <SmartLink href={href} className="hover:underline">
             {event.data.title}
-          </Link>
+          </SmartLink>
         </h3>
         {text(event.data.location) ? (
           <p className="text-sm text-muted">{text(event.data.location)}</p>
@@ -95,14 +101,14 @@ export function ProgramCard({ program }: { program: PublicItem }) {
       <CardPicture value={image(program.data.image)} />
       <div className="flex flex-1 flex-col gap-2 p-6">
         <h3 className="font-display text-xl font-bold">
-          <Link href={href} className="hover:underline">
+          <SmartLink href={href} className="hover:underline">
             {program.data.title}
-          </Link>
+          </SmartLink>
         </h3>
         {program.data.description ? <p className="text-body">{program.data.description}</p> : null}
-        <Link href={href} className="mt-auto pt-2 font-semibold underline">
+        <SmartLink href={href} className="mt-auto pt-2 font-semibold underline">
           Learn more<span className="sr-only"> about {program.data.title}</span>
-        </Link>
+        </SmartLink>
       </div>
     </article>
   );
@@ -142,7 +148,7 @@ export function TestimonialCard({
 }
 
 export async function ContactDetails() {
-  const site = await getPublicSettings("site");
+  const site = await getPublicSettings("site", siteLanguage().locale || undefined);
   if (!site.email && !site.phone && !site.address) return null;
   return (
     <dl className="grid gap-4 sm:grid-cols-3">

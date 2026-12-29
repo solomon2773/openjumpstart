@@ -50,6 +50,13 @@
       "when": 1798487542435,
       "tag": "0006_preview_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798489482707,
+      "tag": "0007_languages",
+      "breakpoints": true
     }
   ]
 }

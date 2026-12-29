@@ -34,6 +34,12 @@ export async function resolveRoute(segments: string[]): Promise<Resolved> {
   const { locale, rest, stated } = splitAddress(segments.map((segment) => segment.toLowerCase()), plan);
   const done = (route: Route): Resolved => ({ route, locale, plan, rest });
   const full = segments.join("/");
+  /**
+   * A saved redirect is only followed when it leads somewhere else. One
+   * that would lead back to the address being asked for is ignored, so an
+   * old redirect can never send a visitor round in a circle.
+   */
+  const elsewhere = (to: string | null) => (to !== null && to.split(/[?#]/)[0].replace(/\/+$/, "") !== `/${full}`.replace(/\/+$/, "") ? to : null);
 
   // Addresses are lower case. Anything else is sent on: to where a saved
   // redirect says, or else to the same address in lower case.
@@ -45,7 +51,8 @@ export async function resolveRoute(segments: string[]): Promise<Resolved> {
   if (plan.prefixed && !stated) {
     // An address without a language: a saved redirect wins, otherwise it leads on to the main language.
     const saved = await findRedirect(`/${full}`);
-    if (saved) return done({ kind: "redirect", to: localHref(saved, `/${plan.main}`, plan), lasting: true });
+    const to = elsewhere(saved === null ? null : localHref(saved, `/${plan.main}`, plan));
+    if (to) return done({ kind: "redirect", to, lasting: true });
     return done({ kind: "redirect", to: `/${plan.main}${full ? `/${full}` : ""}`, lasting: false });
   }
 
@@ -54,10 +61,14 @@ export async function resolveRoute(segments: string[]): Promise<Resolved> {
   const path = within.join("/");
   /** A saved redirect for this address, with or without its language code. */
   const redirectOr = async (): Promise<Route> => {
+    // A redirect saved before addresses carried a language may point at the address
+    // without one, which is this same address once the language is put back in front.
     const exact = await findRedirect(`/${full}`);
-    if (exact) return { kind: "redirect", to: plan.prefixed ? localHref(exact, prefix, plan) : exact, lasting: true };
+    const there = elsewhere(exact !== null && plan.prefixed ? localHref(exact, prefix, plan) : exact);
+    if (there) return { kind: "redirect", to: there, lasting: true };
     const plain = plan.prefixed ? await findRedirect(`/${path}`) : null;
-    if (plain) return { kind: "redirect", to: localHref(plain, prefix, plan), lasting: true };
+    const localized = elsewhere(plain === null ? null : localHref(plain, prefix, plan));
+    if (localized) return { kind: "redirect", to: localized, lasting: true };
     // A site with one language and no code in its addresses still answers "/en/about".
     if (!plan.prefixed && stated) return { kind: "redirect", to: `/${rest.join("/")}`, lasting: false };
     return { kind: "not_found" };
